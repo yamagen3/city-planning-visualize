@@ -120,7 +120,11 @@ function collectClickable() {
     });
     r.pinOverlap = await p.evaluate(() => {
       const tags = [...document.querySelectorAll('#tags .tag')].filter(t => t.offsetParent).map(t => t.getBoundingClientRect());
-      return [...document.querySelectorAll('#tags .pin')].filter(pn => { const r = pn.getBoundingClientRect(); return tags.some(t => r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top); }).map(pn => pn.textContent);
+      const ov = (r, t) => r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top;
+      const pins = [...document.querySelectorAll('#tags .pin')].map(pn => [pn.textContent, pn.getBoundingClientRect()]);
+      const out = pins.filter(([, r]) => tags.some(t => ov(r, t))).map(([n]) => n);
+      pins.forEach(([a, r], i) => pins.slice(i + 1).forEach(([b, q]) => { if (ov(r, q)) out.push(a + b); }));
+      return out;
     });
     r.hudOverflow = await p.evaluate(() => { const h = document.querySelector('.hud'); return h.scrollWidth > h.clientWidth + 1; });
     const facN = await p.$$eval('#facilities button', bs => bs.length);

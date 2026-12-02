@@ -1464,6 +1464,8 @@
   }
 
   let lastSvg = '';
+  let tagW = {}; // ラベルの幅（文字数で決まるので一度だけ測る。フォント読み込み後に測り直す）
+  if (document.fonts) document.fonts.ready.then(() => { tagW = {}; }), document.fonts.addEventListener && document.fonts.addEventListener('loadingdone', () => { tagW = {}; });
   function updateOverlay() {
     // ラベル
     // ラベルが近いときは上にずらして重ならないようにする
@@ -1486,20 +1488,23 @@
       svg += `<line x1="${sx}" y1="${sy}" x2="${sx}" y2="${sy - h}" stroke="${ZONES[z].color}" stroke-width="2" opacity="${op}"/><circle cx="${sx}" cy="${sy}" r="3" fill="#fff" stroke="${ZONES[z].color}" stroke-width="2" opacity="${op}"/>`;
     });
     // 施設のピン（地域ラベルと重なるときは横にずらし、細い線で元の位置とつなぐ）
-    const tagRects = showTags ? pts.map(({ z, sx, sy, h }) => { const w = tagEls[z].offsetWidth || 60; return { l: sx - w / 2 - 3, r: sx + w / 2 + 3, t: sy - h - 24, b: sy - h + 2 }; }) : [];
-    const PIN = VW < 860 ? 28 : 24;
+    const tagRects = showTags ? pts.map(({ z, sx, sy, h }) => { const w = tagW[z] || (tagW[z] = tagEls[z].offsetWidth) || 60; return { l: sx - w / 2 - 3, r: sx + w / 2 + 3, t: sy - h - 29, b: sy - h + 3 }; }) : [];
+    const PIN = VW < 860 ? 28 : 24, pinRects = [];
     Object.entries(pinEls).forEach(([f, el]) => {
       if (!showPins) { el.style.display = 'none'; return; }
       el.style.display = '';
       const [ax, ay] = facAnchor(f);
-      const hit = (x, y) => tagRects.some(t => x + PIN / 2 > t.l && x - PIN / 2 < t.r && y - 8 > t.t && y - 8 - PIN < t.b);
+      const onStage = (x, y) => x - PIN / 2 >= 0 && x + PIN / 2 <= VW && y - 8 - PIN >= 0 && y - 8 <= VH;
+      const hit = (x, y) => tagRects.some(t => x + PIN / 2 > t.l && x - PIN / 2 < t.r && y - 8 > t.t && y - 8 - PIN < t.b) ||
+        pinRects.some(([px, py]) => Math.abs(px - x) < PIN + 2 && Math.abs(py - y) < PIN + 2);
       let sx = ax, sy = ay;
+      const bounded = onStage(ax, ay); // 画面外の施設は画面内に引き込まない
       if (hit(ax, ay)) {
-        const c = [];
-        for (const dy of [0, -16, 16, -32]) for (let dx = 0; dx <= 120; dx += 8) { c.push([ax - dx, ay + dy], [ax + dx, ay + dy]); }
-        const ok = c.find(([x, y]) => !hit(x, y));
-        if (ok) [sx, sy] = ok;
+        search: for (const dy of [0, -16, 16, -32, 32]) for (let dx = 0; dx <= 160; dx += 8) for (const x of dx ? [ax - dx, ax + dx] : [ax]) {
+          if ((dx || dy) && (!bounded || onStage(x, ay + dy)) && !hit(x, ay + dy)) { sx = x; sy = ay + dy; break search; }
+        }
       }
+      pinRects.push([sx, sy]);
       if (sx !== ax || sy !== ay) svg += `<line x1="${ax}" y1="${ay}" x2="${sx}" y2="${sy - 8 - PIN / 2}" stroke="${FACILITIES[f].color}" stroke-width="1.5" opacity="${(selected || (selectedFac && f !== selectedFac)) ? 0.3 : 0.8}"/>`;
       el.style.left = sx + 'px'; el.style.top = (sy - 8) + 'px';
       el.classList.toggle('dim', (!!selectedFac && f !== selectedFac) || !!selected);
