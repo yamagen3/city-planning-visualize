@@ -6,6 +6,8 @@
 
 `index.html` をブラウザで開くだけで動きます（ビルド不要・外部ライブラリなし）。GitHub Pages でもそのまま公開できます。
 
+公開する場合は、リポジトリの Settings → Pages → Build and deployment の Source を「GitHub Actions」にしてください。`main` に変更が入るたびに `.github/workflows/pages.yml` が `index.html`・`css/`・`js/` を公開し、`https://yamagen3.github.io/city-planning-visualize/` で見られるようになります。
+
 - ドラッグで移動、ホイール／ピンチで拡大縮小
 - 街区やラベル、右の一覧から地域を選ぶと、リーダーライン付きの解説カードを表示
 - 「色分け」で用途地域の色を強調、「ラベル」で地域名の表示切り替え、「建物を透かす」で高層ビルの裏の街区も選択可能
