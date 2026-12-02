@@ -1299,6 +1299,7 @@
       const narrow = VW < 860;
       let ax, ay, d;
       if (narrow) {
+        card.style.maxHeight = ''; // PC幅で付けた高さ上限を外し、スマホ用CSS（50%）を効かせる
         const cr = card.getBoundingClientRect(), sr = stage.getBoundingClientRect();
         ax = Math.max(cr.left - sr.left + 20, Math.min(cr.right - sr.left - 20, px)); ay = cr.top - sr.top;
         d = `M${px},${py} L${ax},${ay}`;

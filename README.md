@@ -19,7 +19,9 @@
 ## 動作確認
 
 ```
-node tools/verify.js [出力ディレクトリ]
+npm install
+npx playwright install chromium
+npm run verify   # または node tools/verify.js [出力ディレクトリ]
 ```
 
 Playwright（Chromium）でPC幅・スマホ幅を開き、コンソールエラー、隣接チェック、看板のはみ出し、全地域のカード表示、街区のクリックしやすさ、キーボード操作、リサイズ時の視点保持、動きを減らす設定を確認します。改善の経緯は `docs/decision-log.tsv` に記録しています。
