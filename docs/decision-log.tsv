@@ -1,0 +1,7 @@
+time	phase	decision	reason	evidence	result
+2026-12-02T02:20Z	setup	tools/verify.js を作成（pstack: create-verification-skill 相当）	改善ループの合否を機械的に判定するため	desktop/mobile で エラー・隣接・看板・カード・クリック率を計測	kept
+2026-12-02T02:30Z	round1	看板の文字を壁幅に合わせて縮小	既知課題: 看板のはみ出し	SIGN_STATS overflow 0/44, 最小4.06px	kept
+2026-12-02T02:35Z	round1	第二種住居の高い建物を街区の南東側へ移動	奥の街区を隠しにくくする	北側E街区のクリック率 16%→17%（主因は商業の超高層）	kept（効果小）
+2026-12-02T02:40Z	round1	「建物を透かす」ボタンを追加（中高層を半透明・クリック対象外）	超高層の裏の街区を選べるようにする	透かし時の最小クリック率 100%	kept
+2026-12-02T02:45Z	round1	スマホ: 初期表示を駅中心に拡大、ステージ70vh、HUD1行化、選択地点をカードとHUDの間へ	既知課題: スマホでマップが小さい・カードが覆う	cardProblems 0（hudCovered 含む）	kept
+2026-12-02T02:45Z	round1	PCのカードに max-height を設定	田園住居カードが画面外にはみ出していた	inside=false→true	kept

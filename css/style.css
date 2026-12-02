@@ -105,12 +105,14 @@ body { background: var(--bg); color: var(--ink); display: flex; flex-direction: 
 .note p { font-size: 11px; color: var(--ink-2); line-height: 1.7; }
 
 @media (max-width: 860px) {
-  .layout { grid-template-columns: 1fr; grid-template-rows: 62vh auto; }
+  .layout { grid-template-columns: 1fr; grid-template-rows: 70vh auto; }
   .side { border-left: 0; border-top: 1px solid var(--line); padding: 4px 16px 24px; }
   .legend { display: grid; grid-template-columns: 1fr 1fr; gap: 0 6px; }
   .legend .grp { grid-column: 1 / -1; }
   .legend small { display: none; }
-  .card { width: auto; left: 8px !important; right: 8px; top: auto !important; bottom: 8px; max-height: 55%; }
+  .card { width: auto; left: 8px !important; right: 8px; top: auto !important; bottom: 8px; max-height: 50%; }
   .hint { display: none; }
+  .hud { right: 8px; left: 8px; top: 8px; flex-wrap: nowrap; overflow-x: auto; padding: 4px; gap: 4px; scrollbar-width: none; }
+  .hud button { font-size: 11px; padding: 4px 7px; white-space: nowrap; flex: none; }
   .topbar p { display: none; }
 }

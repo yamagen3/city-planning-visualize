@@ -137,16 +137,26 @@
       poly(c, [W(x0, b.y + b.d, z), W(x1, b.y + b.d, z), W(x1, b.y + b.d, z + th)], shade(col, 0.9));
     }
   }
+  const SIGN_STATS = [];
   function signText(c, b, z, text, bg, fg, face = 'L') {
     // 南向き面に看板
     const p = face === 'L' ? W(b.x + b.w / 2, b.y + b.d, z) : W(b.x + b.w, b.y + b.d / 2, z);
     c.save();
     c.translate(p[0], p[1]);
     c.transform(1, face === 'L' ? 0.5 : -0.5, 0, 1, 0, 0);
-    c.font = 'bold 5px "Noto Sans JP", "Hiragino Sans", sans-serif';
-    const tw = c.measureText(text).width + 4;
-    c.fillStyle = bg; c.fillRect(-tw / 2, -4, tw, 6.5);
-    c.fillStyle = fg; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(text, 0, -0.6);
+    // 看板が壁の幅に収まるよう文字サイズを調整（最小3px）
+    const faceW = (face === 'L' ? b.w : b.d) * HW * 0.92;
+    let fs = 5;
+    c.font = `bold ${fs}px "Noto Sans JP", "Hiragino Sans", sans-serif`;
+    let tw = c.measureText(text).width + 4;
+    if (tw > faceW) {
+      fs = Math.max(3, fs * (faceW - 4) / (tw - 4));
+      c.font = `bold ${fs}px "Noto Sans JP", "Hiragino Sans", sans-serif`;
+      tw = c.measureText(text).width + 4;
+    }
+    SIGN_STATS.push({ text, overflow: Math.max(0, tw - faceW), fs });
+    c.fillStyle = bg; c.fillRect(-tw / 2, -fs * 0.8, tw, fs * 1.3);
+    c.fillStyle = fg; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(text, 0, -fs * 0.15);
     c.restore();
   }
 
@@ -483,10 +493,11 @@
     },
     F(ox, oy, R) {
       fillSurf(ox, oy, 'pave');
-      apartment(ox + 0.2, oy + 0.2, 1.8, 1.8, 10, R);
-      shop(ox + 2.2, oy + 0.3, 1.7, 1.4, 2, R, { wall: '#3b2f5c', band: '#ff4fa3', awning: '#ffd23f', sign: 'パチンコ', signBg: '#d6336c' });
-      shop(ox + 0.3, oy + 2.5, 1.3, 1.2, 4, R, { band: '#38b2ac', sign: 'カラオケ', signBg: '#319795' });
-      tower(ox + 2.2, oy + 2.2, 1.6, 1.6, 8, R, { style: 'band', wall: '#dcdfe3' });
+      // 北西側（奥の街区を隠しやすい位置）には低い建物、高い建物は南東側へ
+      shop(ox + 0.2, oy + 0.3, 1.7, 1.4, 2, R, { wall: '#3b2f5c', band: '#ff4fa3', awning: '#ffd23f', sign: 'パチンコ', signBg: '#d6336c' });
+      shop(ox + 2.3, oy + 0.3, 1.4, 1.2, 4, R, { band: '#38b2ac', sign: 'カラオケ', signBg: '#319795' });
+      tower(ox + 0.3, oy + 2.3, 1.5, 1.5, 7, R, { style: 'band', wall: '#dcdfe3' });
+      apartment(ox + 2.2, oy + 2.1, 1.7, 1.7, 10, R);
     },
     G(ox, oy, R) {
       fillSurf(ox, oy, 'pave');
@@ -986,6 +997,13 @@
     cam.zoom = Math.max(0.3, z);
     cam.x = (VW - (BOUNDS.x1 - BOUNDS.x0) * cam.zoom) / 2 - BOUNDS.x0 * cam.zoom;
     cam.y = top + (VH - top - pad - (BOUNDS.y1 - BOUNDS.y0) * cam.zoom) / 2 - BOUNDS.y0 * cam.zoom;
+    if (VW < 860) { // スマホ：全体だと小さすぎるので、駅を中心に拡大して表示（ドラッグで周囲を見られる）
+      const f = Math.min(2.2, Math.max(1, 0.62 / cam.zoom));
+      const [sx, sy] = toScreen(...W(28, 15, 0));
+      zoomAt(f, sx, sy);
+      const [nx, ny] = toScreen(...W(24, 15, 0));
+      cam.x += VW / 2 - nx; cam.y += (VH + top) / 2 - ny;
+    }
   }
   const toScreen = (wx, wy) => [cam.x + wx * cam.zoom, cam.y + wy * cam.zoom];
   const toWorld = (sx, sy) => [(sx - cam.x) / cam.zoom, (sy - cam.y) / cam.zoom];
@@ -1001,7 +1019,7 @@
     const [wx, wy] = toWorld(sx, sy);
     for (let i = sorted.length - 1; i >= 0; i--) {
       const o = sorted[i];
-      if (!o.cv || !o.zone) continue;
+      if (!o.cv || !o.zone || (xray && TALL.has(o.kind))) continue;
       if (alphaAt(o, wx, wy) > 60) return o.zone;
     }
     const gx = (wx / HW + wy / HH) / 2, gy = (wy / HH - wx / HW) / 2;
@@ -1062,7 +1080,8 @@
   /* ============================================================
    * UI：凡例・カード・リーダーライン
    * ============================================================ */
-  let selected = null, strongColor = false, showTags = true, paused = false;
+  let selected = null, strongColor = false, showTags = true, paused = false, xray = false;
+  const TALL = new Set(['tower', 'apt', 'chimney', 'tank', 'factory', 'plant']);
   const legend = document.getElementById('legend');
   const legendBtns = {};
 
@@ -1159,7 +1178,7 @@
   }
   function ensureVisible(z) {
     const r = REP[z], p = toScreen(...W(r.x, r.y, 0));
-    if (VW < 860) { cam.x += VW / 2 - p[0]; cam.y += VH * 0.2 - p[1]; return; } // スマホはカードの上に地点を出す
+    if (VW < 860) { cam.x += VW / 2 - p[0]; cam.y += Math.max(110, VH * 0.3) - p[1]; return; } // スマホはカードの上に地点を出す
     if (p[0] < 40 || p[0] > VW - 40 || p[1] < 60 || p[1] > VH - 40) { cam.x += VW / 2 - p[0]; cam.y += VH / 2 - p[1]; }
   }
 
@@ -1191,6 +1210,7 @@
         ax = Math.max(cr.left - sr.left + 20, Math.min(cr.right - sr.left - 20, px)); ay = cr.top - sr.top;
         d = `M${px},${py} L${ax},${ay}`;
       } else {
+        card.style.maxHeight = (VH - 80) + 'px';
         const cw = card.offsetWidth, ch = card.offsetHeight;
         const left = px > VW / 2;
         const cx = left ? 16 : VW - cw - 16;
@@ -1212,6 +1232,7 @@
 
   document.getElementById('btnColor').addEventListener('click', e => { strongColor = !strongColor; e.currentTarget.setAttribute('aria-pressed', strongColor); });
   document.getElementById('btnTags').addEventListener('click', e => { showTags = !showTags; e.currentTarget.setAttribute('aria-pressed', showTags); });
+  document.getElementById('btnXray').addEventListener('click', e => { xray = !xray; e.currentTarget.setAttribute('aria-pressed', xray); });
   document.getElementById('btnPause').addEventListener('click', e => { paused = !paused; e.currentTarget.setAttribute('aria-pressed', paused); e.currentTarget.textContent = paused ? '再生' : '一時停止'; });
   document.getElementById('btnZoomIn').addEventListener('click', () => zoomAt(1.25, VW / 2, VH / 2));
   document.getElementById('btnZoomOut').addEventListener('click', () => zoomAt(0.8, VW / 2, VH / 2));
@@ -1274,10 +1295,10 @@
 
     for (const o of sorted) {
       if (o.cv) {
-        const dim = selected && o.zone !== selected;
-        if (dim) ctx.globalAlpha = 0.32;
+        const a = (selected && o.zone !== selected ? 0.32 : 1) * (xray && TALL.has(o.kind) ? 0.22 : 1);
+        if (a < 1) ctx.globalAlpha = a;
         ctx.drawImage(o.cv, o.sx, o.sy, o.sw, o.sh);
-        if (dim) ctx.globalAlpha = 1;
+        if (a < 1) ctx.globalAlpha = 1;
       } else if (o.v) drawVehicle(ctx, o.v);
       else if (o.p) drawPerson(ctx, o.p, simT);
       else if (o.tr) drawTrainCar(ctx, o.tr);
@@ -1306,6 +1327,6 @@
   resize(); fit();
   window.addEventListener('resize', () => { resize(); fit(); });
   // 動作確認用
-  window.__diorama = { select, ZONES, LAYOUT, neighborsOf, cam, fit };
+  window.__diorama = { select, ZONES, LAYOUT, neighborsOf, cam, fit, pickZone, toScreen, W, REP, ZBLOCKS, SIGN_STATS, setXray(v) { xray = v; }, get selected() { return selected; } };
   requestAnimationFrame(frame);
 })();

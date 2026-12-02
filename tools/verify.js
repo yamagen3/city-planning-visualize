@@ -1,0 +1,89 @@
+// ジオラマの動作確認スクリプト（Playwright）
+// 使い方: node tools/verify.js [出力ディレクトリ]
+// 合格条件: コンソールエラーなし／隣接チェック全件OK／看板のはみ出しなし／
+//           全地域のカードが画面内に収まりリーダーラインの起点が隠れない／各街区の地面の20%以上がクリックでその地域になる
+const path = require('path');
+const fs = require('fs');
+const { chromium } = require('playwright');
+const out = process.argv[2] || path.join(__dirname, '..', '.verify');
+fs.mkdirSync(out, { recursive: true });
+const url = 'file://' + path.join(__dirname, '..', 'index.html');
+const VIEWPORTS = [['desktop', { width: 1400, height: 860 }], ['mobile', { width: 390, height: 844 }]];
+
+function collectClickable() {
+  const D = window.__diorama, res = {};
+  const st = document.getElementById('stage').getBoundingClientRect();
+  for (const z of Object.keys(D.ZBLOCKS)) {
+    res[z] = D.ZBLOCKS[z].map(([bx, by]) => {
+      let hit = 0, n = 0;
+      for (let i = 0; i < 9; i++) for (let j = 0; j < 9; j++) {
+        const [wx, wy] = D.W(bx * 5 + 1 + (i + 0.5) * 4 / 9, by * 5 + 1 + (j + 0.5) * 4 / 9, 0);
+        const [sx, sy] = D.toScreen(wx, wy);
+        if (sx < 0 || sy < 0 || sx > st.width || sy > st.height) continue;
+        n++; if (D.pickZone(sx, sy) === z) hit++;
+      }
+      return n ? Math.round(hit / n * 100) : null;
+    });
+  }
+  return res;
+}
+
+(async () => {
+  const browser = await chromium.launch();
+  const report = { errors: [], viewports: {} };
+  for (const [name, vp] of VIEWPORTS) {
+    const p = await browser.newPage({ viewport: vp });
+    p.on('pageerror', e => report.errors.push(`${name}: ${e.message}`));
+    p.on('console', m => { if (m.type() === 'error') report.errors.push(`${name}: ${m.text()}`); });
+    await p.goto(url);
+    await p.waitForTimeout(1200);
+    const r = {};
+    r.checks = await p.$$eval('#checks li', ls => ls.map(l => l.innerText));
+    r.adjacencyOk = r.checks.length > 0 && r.checks.every(t => t.includes('✓'));
+    r.signs = await p.evaluate(() => {
+      const s = window.__diorama.SIGN_STATS;
+      return { total: s.length, overflow: s.filter(x => x.overflow > 0.5).map(x => x.text), minFont: +Math.min(...s.map(x => x.fs)).toFixed(2) };
+    });
+    r.clickable = await p.evaluate(collectClickable);
+    r.minZoneClickable = Math.min(...Object.values(r.clickable).map(a => Math.max(...a.filter(v => v !== null), 0)));
+    r.minClickable = Math.min(...Object.values(r.clickable).flat().filter(v => v !== null));
+    // 「建物を透かす」をオンにした状態では、どの街区も地面の大半がクリックできること
+    await p.evaluate(() => window.__diorama.setXray(true));
+    r.clickableXray = await p.evaluate(collectClickable);
+    r.minClickableXray = Math.min(...Object.values(r.clickableXray).flat().filter(v => v !== null));
+    await p.evaluate(() => window.__diorama.setXray(false));
+    await p.screenshot({ path: path.join(out, `${name}.png`) });
+    const cards = [];
+    const n = await p.$$eval('.legend button', bs => bs.length);
+    for (let i = 0; i < n; i++) {
+      await p.locator('.legend button').nth(i).click();
+      await p.waitForTimeout(150);
+      cards.push(await p.evaluate(() => {
+        const D = window.__diorama, z = D.selected;
+        const st = document.getElementById('stage').getBoundingClientRect();
+        const c = document.getElementById('card').getBoundingClientRect();
+        const rep = D.REP[z]; const [px, py] = D.toScreen(...D.W(rep.x, rep.y, 0));
+        const ax = px + st.left, ay = py + st.top;
+        const h = document.querySelector('.hud').getBoundingClientRect();
+        const hudCovered = ax >= h.left && ax <= h.right && ay >= h.top - 36 && ay <= h.bottom; // ラベル分の余白込み
+        return {
+          z,
+          inside: c.left >= st.left - 1 && c.right <= st.right + 1 && c.top >= st.top - 1 && c.bottom <= st.bottom + 1,
+          pointVisible: px >= 0 && px <= st.width && py >= 0 && py <= st.height,
+          hudCovered,
+          pointCovered: ax >= c.left && ax <= c.right && ay >= c.top && ay <= c.bottom,
+          leader: !!document.querySelector('#overlay path')
+        };
+      }));
+      if (i === 9) await p.screenshot({ path: path.join(out, `${name}-select.png`) });
+    }
+    r.cardProblems = cards.filter(c => !c.inside || !c.pointVisible || c.pointCovered || c.hudCovered || !c.leader);
+    report.viewports[name] = r;
+    await p.close();
+  }
+  await browser.close();
+  report.pass = !report.errors.length && Object.values(report.viewports).every(v =>
+    v.adjacencyOk && !v.signs.overflow.length && !v.cardProblems.length && v.minZoneClickable >= 90 && v.minClickableXray >= 60);
+  console.log(JSON.stringify(report, null, 1));
+  process.exit(report.pass ? 0 : 1);
+})();
