@@ -28,8 +28,13 @@
 html, body { margin: 0; height: 100%; }
 body { background: var(--bg); color: var(--ink); display: flex; flex-direction: column; }
 
-.topbar { padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--panel); }
-.brand { display: flex; align-items: center; gap: 12px; }
+.topbar { padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--panel); display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.brand { display: flex; align-items: center; gap: 12px; flex: 1 1 auto; min-width: 0; }
+.modes { display: flex; gap: 6px; margin-left: auto; }
+.modes a { font-size: 12.5px; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--line); color: var(--ink); text-decoration: none; white-space: nowrap; background: transparent; }
+.modes a:hover { border-color: var(--accent); }
+.modes a:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.modes a[aria-current="page"] { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
 .logo { width: 34px; height: 34px; border-radius: 8px; flex: none;
   background: conic-gradient(#2f9e6a 0 25%, #f1dc46 0 50%, #e04b5f 0 75%, #3f6fc4 0); transform: rotate(45deg) scale(.8); }
 .topbar h1 { font-size: 18px; margin: 0; letter-spacing: .02em; }
@@ -133,6 +138,17 @@ body { background: var(--bg); color: var(--ink); display: flex; flex-direction: 
 .checks li { padding: 4px 0; border-bottom: 1px dashed var(--line); }
 .checks .ok { color: #2f855a; font-weight: 700; }
 .checks .bad { color: #c53030; font-weight: 700; }
+/* 都市モードのパネル（面積の棒グラフ・出典） */
+.bars { list-style: none; padding: 0; margin: 10px 0; font-size: 12px; }
+.bars li { display: grid; grid-template-columns: 1fr auto; gap: 1px 8px; padding: 4px 0; border-bottom: 1px dashed var(--line); }
+.bars .bn { display: flex; align-items: center; gap: 6px; }
+.bars .sw { width: 12px; height: 12px; border-radius: 3px; background: var(--zc); flex: none; box-shadow: inset 0 0 0 1px rgba(0,0,0,.2); }
+.bars .bv { color: var(--ink-2); text-align: right; font-size: 11.5px; }
+.bars .bar { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.bars .bar i { display: block; height: 100%; background: var(--zc); box-shadow: inset 0 0 0 1px rgba(0,0,0,.15); }
+.side .src a { color: var(--accent); word-break: break-all; }
+.side .src { margin: 10px 0; }
+.notes { margin: 0 0 8px; padding-left: 18px; font-size: 12.5px; line-height: 1.7; color: var(--ink-2); }
 .note p { font-size: 11px; color: var(--ink-2); line-height: 1.7; }
 
 @media (max-width: 860px) {
@@ -148,4 +164,6 @@ body { background: var(--bg); color: var(--ink); display: flex; flex-direction: 
   .pin { width: 28px; height: 28px; font-size: 13px; }
   #btnZoomIn, #btnZoomOut, .hud .sep { display: none; }
   .topbar p { display: none; }
+  .modes { flex: 1 0 100%; margin-left: 0; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+  .modes a { flex: none; min-height: 32px; display: inline-flex; align-items: center; }
 }

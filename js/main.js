@@ -6,21 +6,19 @@
   const HW = 16, HH = 8;          // タイル半幅・半高（px）
   const FH = 5;                   // 1階あたりの高さ（px）
   const PITCH = 5;                // 街区4タイル＋道路1タイル
-  // 行＝北→南、列＝西→東。西は田園と低層住宅、中央に駅と商業、東は港と工業。
-  const LAYOUT = [
-    'HHBCEIKLM',
-    'HABCFJKLM',
-    'AABDGJJKL',
-    'AACDGJIKL',
-    'ABCEFIEKM',
-    'ABCEEFEKM'
-  ];
+  // 行＝北→南、列＝西→東。架空の街は西に田園と低層住宅、中央に駅と商業、東に港と工業。
+  // 街区の並び・駅・港などの設定は cities.js の CFG（架空の街、または ?city= で選んだ都市）から読む。
+  const LAYOUT = CFG.layout;
+  const SP = CFG.sp;                   // 特別な街区（学校・病院・駅など）のキー '行,列'
   const ROWS = LAYOUT.length, COLS = LAYOUT[0].length;
-  const LAND_W = COLS * PITCH + 1;     // 46
-  const SEA_W = 7;
-  const MW = LAND_W + SEA_W;           // 53
-  const MH = ROWS * PITCH + 1;         // 31
-  const RAIL_Y = 15;                   // 鉄道が走る行
+  const LAND_W = COLS * PITCH + 1;     // 架空の街は 46
+  const SEA_W = CFG.sea ? 7 : 0;
+  const MW = LAND_W + SEA_W;           // 架空の街は 53
+  const MH = ROWS * PITCH + 1;         // 架空の街は 31
+  const RAIL_Y = CFG.railRow * PITCH;  // 鉄道が走る行
+  const STOP_X = CFG.stationX;         // 電車の停車位置（駅ホームの中央）
+  const PORT_Y0 = CFG.portY0;          // 岸壁の北端
+  const SHIP_X = LAND_W + 2.6;
   const SLAB = 22;                     // ジオラマ台座の厚み
   const SS = 2;                        // スプライトの解像度倍率
 
@@ -165,7 +163,7 @@
    * ============================================================ */
   function tileAt(x, y) {
     if (x < 0 || y < 0 || x >= MW || y >= MH) return null;
-    if (x >= LAND_W) return (x <= LAND_W + 1 && y >= 6 && y <= 11) ? 'quay' : 'sea';
+    if (x >= LAND_W) return (x <= LAND_W + 1 && y >= PORT_Y0 && y <= PORT_Y0 + 5) ? 'quay' : 'sea';
     if (y === RAIL_Y) return x % PITCH === 0 ? 'cross' : 'rail';
     if (x % PITCH === 0 || y % PITCH === 0) return 'road';
     return 'lot';
@@ -389,7 +387,7 @@
   const GEN = {
     A(ox, oy, R, key) {
       fillSurf(ox, oy, 'grass');
-      if (key === '3,1') { // 小学校
+      if (key === SP.school) { // 小学校
         fillSurf(ox, oy, 'yard', 0, 2, 3, 3);
         Object.assign(apartment(ox + 0.15, oy + 0.25, 3.7, 1.25, 3, R, { wall: '#f2efe8', sign: '小学校', signBg: '#2b6cb0' }), { fac: 'school', site: { x: ox, y: oy, w: 4, d: 4 } });
         addObj({ // 時計塔
@@ -406,7 +404,7 @@
         for (let i = 0; i < 4; i++) tree(ox + 0.3 + i * 1.1, oy + 3.85, R, 0.8);
         return;
       }
-      if (key === '5,0') { // 街区公園
+      if (key === SP.park) { // 街区公園
         fillSurf(ox, oy, 'park', 0, 2, 3, 3);
         house(ox + 0.4, oy + 0.35, R); house(ox + 2.4, oy + 0.3, R);
         tree(ox + 1.8, oy + 1.5, R); playground(ox + 1.2, oy + 2.6).fac = 'park';
@@ -428,10 +426,10 @@
       const special = Math.floor(R() * 4);
       for (let k = 0; k < 4; k++) {
         const i = k % 2, j = k >> 1, lx = ox + i * 2, ly = oy + j * 2;
-        if (k === special && key !== '4,1') {
+        if (k === special && key !== SP.nursery) {
           setSurf(lx + 1, ly + 1, 'pave'); setSurf(lx, ly + 1, 'pave');
           shop(lx + 0.25, ly + 0.35, 1.4, 1.1, 1, R, { band: pick(R, ['#2f9e6a', '#2b6cb0', '#e67e22']), sign: 'コンビニ', awning: '#ffffff' }).fac = 'conbini';
-        } else if (key === '4,1' && k === 0) { // 保育所
+        } else if (key === SP.nursery && k === 0) { // 保育所
           setSurf(lx, ly + 1, 'yard'); setSurf(lx + 1, ly + 1, 'yard');
           Object.assign(addObj({
             x: lx + 0.25, y: ly + 0.25, w: 1.5, d: 0.9, ht: 14, kind: 'nursery',
@@ -454,10 +452,10 @@
     },
     H(ox, oy, R, key) {
       for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) setSurf(ox + i, oy + j, ((i >> 1) + (j >> 1) + (key === '0,1' ? 1 : 0)) % 2 ? 'field' : 'paddy');
-      const corner = key === '1,0' ? [2, 2] : key === '0,1' ? [0, 2] : [2, 0];
+      const corner = key === SP.farmstand ? [2, 2] : key === '0,1' ? [0, 2] : [2, 0];
       fillSurf(ox, oy, 'grass', corner[0], corner[1], corner[0] + 1, corner[1] + 1);
       const fx = ox + corner[0], fy = oy + corner[1];
-      if (key === '1,0') { // 農産物直売所
+      if (key === SP.farmstand) { // 農産物直売所
         setSurf(fx, fy + 1, 'pave'); setSurf(fx + 1, fy + 1, 'pave');
         shop(fx + 0.25, fy + 0.25, 1.4, 0.9, 1, R, { wall: '#c89f6b', awning: '#5a8f3c', sign: '直売所', signBg: '#5a8f3c' }).fac = 'farmstand';
         PARKED.push({ x: fx + 0.4, y: fy + 1.45, col: '#e8e8e8' }, { x: fx + 1.1, y: fy + 1.45, col: '#c0392b' });
@@ -476,7 +474,7 @@
     },
     C(ox, oy, R, key) {
       fillSurf(ox, oy, 'grass');
-      if (key === '3,2') { // 病院
+      if (key === SP.hospital) { // 病院
         parking(ox, oy, [[0, 3], [1, 3], [2, 3], [3, 3]], R);
         Object.assign(apartment(ox + 0.2, oy + 0.2, 3.5, 2.2, 6, R, { wall: '#f5f6f7', cross: true, sign: '病院', signBg: '#2f855a', win: '#7fa0b8' }), { fac: 'hospital', site: { x: ox, y: oy, w: 4, d: 4 } });
         return;
@@ -487,7 +485,7 @@
     },
     D(ox, oy, R, key) {
       fillSurf(ox, oy, 'grass');
-      if (key === '2,3') { // スーパー
+      if (key === SP.super) { // スーパー
         parking(ox, oy, [[0, 2], [1, 2], [2, 2]], R);
         shop(ox + 0.2, oy + 0.2, 3.5, 1.6, 2, R, { wall: '#f1ece2', awning: '#e67e22', sign: 'スーパー', signBg: '#e67e22' });
         apartment(ox + 0.2, oy + 3.0, 2.6, 0.85, 7, R);
@@ -521,7 +519,7 @@
     F(ox, oy, R, key) {
       fillSurf(ox, oy, 'pave');
       // 北西側（奥の街区を隠しやすい位置）には低い建物、高い建物は南東側へ
-      if (key === '4,4') // 病院に近い街区なのでパチンコ店は置かない（風営法の距離制限）
+      if (!SP.pachinko.includes(key)) // 保護対象施設に近い街区なのでパチンコ店は置かない（風営法の距離制限）
         shop(ox + 0.2, oy + 0.3, 1.7, 1.4, 2, R, { wall: '#e9e4da', awning: '#3a6db5', sign: 'ボウリング', signBg: '#3a6db5' });
       else
         shop(ox + 0.2, oy + 0.3, 1.7, 1.4, 2, R, { wall: '#3b2f5c', band: '#ff4fa3', awning: '#ffd23f', sign: 'パチンコ', signBg: '#d6336c' }).fac = 'pachinko';
@@ -556,20 +554,20 @@
     },
     J(ox, oy, R, key) {
       fillSurf(ox, oy, 'pave');
-      if (key === '3,5') { // 駅ビルと駅前広場
+      if (key === SP.station) { // 駅ビルと駅前広場
         fillSurf(ox, oy, 'plaza', 0, 2, 3, 3);
-        tower(ox + 0.15, oy + 0.1, 3.7, 1.5, 5, R, { style: 'band', wall: '#eae6de', glass: '#7f9fb8', sign: '駅', signBg: '#2b6cb0' });
+        tower(ox + 0.15, oy + 0.1, 3.7, 1.5, 5, R, { style: 'band', wall: '#eae6de', glass: '#7f9fb8', sign: CFG.stationName, signBg: '#2b6cb0' });
         tower(ox + 2.6, oy + 2.4, 1.2, 1.3, 14, R, { glass: '#8ab0c8' });
         for (let i = 0; i < 3; i++) tree(ox + 0.5 + i * 0.7, oy + 3.6, R, 0.75);
         return;
       }
-      if (key === '2,5') { // 百貨店
+      if (key === SP.dept) { // 百貨店
         tower(ox + 0.15, oy + 0.2, 2.4, 3.5, 9, R, { style: 'band', wall: '#efe7d8', glass: '#a58c6f', sign: '百貨店', signBg: '#8b1e3f' });
         tower(ox + 2.75, oy + 0.3, 1.1, 1.4, 22, R, { glass: '#86a9c6', antenna: true });
         tower(ox + 2.75, oy + 2.2, 1.1, 1.5, 12, R, { style: 'band', wall: '#d8dde2' });
         return;
       }
-      if (key === '2,6') {
+      if (key === SP.tall) {
         tower(ox + 0.2, oy + 0.2, 2.0, 2.0, 30, R, { glass: '#6f97bf', heli: true });
         tower(ox + 2.5, oy + 0.4, 1.3, 1.5, 18, R, { style: 'band', wall: '#e2e2de' });
         tower(ox + 0.4, oy + 2.6, 1.6, 1.2, 12, R, { glass: '#93b4c4', sign: 'ホテル', signBg: '#553c9a' }).fac = 'hotel';
@@ -579,6 +577,7 @@
       tower(ox + 0.2, oy + 0.2, 1.7, 1.7, 24, R, { glass: '#7ea6c4', antenna: true });
       tower(ox + 2.3, oy + 0.3, 1.5, 1.5, 16, R, { style: 'band', wall: '#e4e1db', sign: '銀行', signBg: '#2c5282' });
       tower(ox + 0.3, oy + 2.3, 1.5, 1.4, 14, R, { glass: '#98b2c2' });
+      if (key !== SP.cabaret) { tower(ox + 2.3, oy + 2.3, 1.5, 1.4, 11, R, { style: 'band', wall: '#e8e3d9' }); return; }
       // キャバレー（風俗営業）：商業地域のうち、学校・病院・保育所から離れた位置
       addObj({
         x: ox + 2.3, y: oy + 2.3, w: 1.5, d: 1.5, ht: 26, kind: 'cabaret',
@@ -611,7 +610,7 @@
     },
     L(ox, oy, R, key) {
       fillSurf(ox, oy, 'concrete');
-      if (key === '0,7') { // 工業地域には住宅・寮も建てられる
+      if (key === SP.dorm) { // 工業地域には住宅・寮も建てられる
         factory(ox + 0.2, oy + 0.2, 3.6, 1.8, 13, R, { saw: true, sign: '機械工場', signBg: '#2c5282' });
         apartment(ox + 0.2, oy + 2.4, 1.6, 1.2, 4, R, { wall: '#e7e2d6', sign: '社員寮', signBg: '#4a5568' }).fac = 'dorm';
         warehouse(ox + 2.2, oy + 2.4, 1.6, 1.3, 9, R);
@@ -626,7 +625,7 @@
     },
     M(ox, oy, R, key) {
       fillSurf(ox, oy, 'concrete');
-      if (key === '0,8' || key === '1,8') { // 石油タンク群
+      if (SP.tank.includes(key)) { // 石油タンク群
         tank(ox + 1.0, oy + 1.0, 0.85, 18, '#e8e6e1').fac = 'tank';
         tank(ox + 3.0, oy + 1.0, 0.8, 16, '#e2e6ea');
         tank(ox + 1.0, oy + 3.0, 0.8, 14, '#e8e6e1');
@@ -653,30 +652,35 @@
 
   const CAR_COLORS = ['#e74c3c', '#ecf0f1', '#34495e', '#2980b9', '#f1c40f', '#95a5a6', '#16a085', '#d35400', '#ffffff', '#2c3e50', '#8e44ad'];
 
+  // 学校・公園・保育所・病院は、置く地域が都市ごとに違うので、地域の生成関数をキーで切り替える
+  const SP_GEN = {};
+  [[SP.school, GEN.A], [SP.park, GEN.A], [SP.nursery, GEN.B], [SP.hospital, GEN.C]].forEach(([k, g]) => { if (k) SP_GEN[k] = g; });
+
   function generate() {
     for (let by = 0; by < ROWS; by++) for (let bx = 0; bx < COLS; bx++) {
-      const z = LAYOUT[by][bx];
+      const z = LAYOUT[by][bx], key = by + ',' + bx;
       curZone = z;
-      GEN[z](bx * PITCH + 1, by * PITCH + 1, rng(bx * 977 + by * 131 + 17), by + ',' + bx);
+      (SP_GEN[key] || GEN[z])(bx * PITCH + 1, by * PITCH + 1, rng(bx * 977 + by * 131 + 17), key);
     }
     curZone = null;
     // 駅のホーム（線路上）
-    const sx = 26;
-    addObj({ x: sx, y: 15.02, w: 4, d: 0.24, ht: 14, kind: 'platformN', band: 1, keyAdj: -5, draw(c) { prism(c, sx, 15.02, 4, 0.24, 0, 2.2, '#d6d2c8', '#bfb9ad', '#a59f94'); } });
+    const sx = STOP_X - 2, ry = RAIL_Y;
+    addObj({ x: sx, y: ry + 0.02, w: 4, d: 0.24, ht: 14, kind: 'platformN', band: 1, keyAdj: -5, draw(c) { prism(c, sx, ry + 0.02, 4, 0.24, 0, 2.2, '#d6d2c8', '#bfb9ad', '#a59f94'); } });
     addObj({
-      x: sx, y: 15.74, w: 4, d: 0.24, ht: 14, kind: 'platformS', band: 1, keyAdj: 5,
+      x: sx, y: ry + 0.74, w: 4, d: 0.24, ht: 14, kind: 'platformS', band: 1, keyAdj: 5,
       draw(c) {
-        prism(c, sx, 15.74, 4, 0.24, 0, 2.2, '#d6d2c8', '#bfb9ad', '#a59f94');
-        for (let i = 0; i < 4; i++) prism(c, sx + 0.4 + i, 15.84, 0.06, 0.06, 2.2, 7, '#777', '#888', '#666');
-        prism(c, sx + 0.1, 15.62, 3.8, 0.45, 9.2, 0.8, '#5c7a99', '#4f6a85', '#435a71');
+        prism(c, sx, ry + 0.74, 4, 0.24, 0, 2.2, '#d6d2c8', '#bfb9ad', '#a59f94');
+        for (let i = 0; i < 4; i++) prism(c, sx + 0.4 + i, ry + 0.84, 0.06, 0.06, 2.2, 7, '#777', '#888', '#666');
+        prism(c, sx + 0.1, ry + 0.62, 3.8, 0.45, 9.2, 0.8, '#5c7a99', '#4f6a85', '#435a71');
       }
     });
+    if (!SEA_W) return;   // 海のない都市は、港のクレーン・コンテナを置かない
     // 港のクレーン
     curZone = null;
     addObj({
-      x: 46.3, y: 7.2, w: 1.2, d: 1.2, ht: 60, kind: 'crane',
+      x: LAND_W + 0.3, y: PORT_Y0 + 1.2, w: 1.2, d: 1.2, ht: 60, kind: 'crane',
       draw(c) {
-        const x = 46.3, y = 7.2, col = '#e05a3a';
+        const x = LAND_W + 0.3, y = PORT_Y0 + 1.2, col = '#e05a3a';
         [[0, 0], [1.05, 0], [0, 1.05], [1.05, 1.05]].forEach(([i, j]) => prism(c, x + i, y + j, 0.15, 0.15, 0, 30, col, col, shade(col, 0.78)));
         prism(c, x, y, 1.2, 1.2, 28, 3, shade(col, 1.05), col, shade(col, 0.78));
         prism(c, x - 0.2, y + 0.45, 3.2, 0.3, 31, 2, shade(col, 1.05), col, shade(col, 0.78));
@@ -686,7 +690,7 @@
     });
     // 岸壁のコンテナ
     for (let i = 0; i < 6; i++) {
-      const cx = 46.15 + (i % 2) * 0.85, cy = 9.0 + Math.floor(i / 2) * 0.9;
+      const cx = LAND_W + 0.15 + (i % 2) * 0.85, cy = PORT_Y0 + 3.0 + Math.floor(i / 2) * 0.9;
       const col = ['#c0392b', '#2980b9', '#27ae60', '#e67e22', '#8e44ad', '#16a085'][i];
       addObj({ x: cx, y: cy, w: 0.7, d: 0.32, ht: 10, kind: 'container', draw(c) { prism(c, cx, cy, 0.7, 0.32, 0, 3.4, shade(col, 1.1), col, shade(col, 0.75), 'rgba(0,0,0,.25)'); prism(c, cx, cy, 0.7, 0.32, 3.4, 3.4, shade(col, 1.0), shade(col, 0.9), shade(col, 0.7), 'rgba(0,0,0,.25)'); } });
     }
@@ -848,9 +852,10 @@
     const R = rng(2024);
     const inBox = (x0, y0, x1, y1) => (x, y) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
     for (let i = 0; i < 64; i++) { const a = makeAgent('car', R); a.col = pick(R, CAR_COLORS); vehicles.push(a); }
-    for (let i = 0; i < 5; i++) { const a = makeAgent('bus', R, inBox(15, 5, 40, 25)); a.col = pick(R, ['#2f855a', '#2b6cb0', '#dd6b20']); vehicles.push(a); }
-    for (let i = 0; i < 16; i++) { const a = makeAgent('truck', R, inBox(25, 0, 45, 30), r => r.x >= 30); a.col = pick(R, ['#2b6cb0', '#c53030', '#718096', '#f6e05e', '#e2e8f0']); vehicles.push(a); }
-    for (let i = 0; i < 3; i++) { const a = makeAgent('tractor', R, inBox(0, 0, 10, 10)); a.col = '#d14a2a'; vehicles.push(a); }
+    const BX = CFG.boxes;
+    for (let i = 0; i < 5; i++) { const a = makeAgent('bus', R, inBox(...BX.bus)); a.col = pick(R, ['#2f855a', '#2b6cb0', '#dd6b20']); vehicles.push(a); }
+    for (let i = 0; i < 16; i++) { const a = makeAgent('truck', R, inBox(...BX.truck), r => r.x >= BX.truckMinX); a.col = pick(R, ['#2b6cb0', '#c53030', '#718096', '#f6e05e', '#e2e8f0']); vehicles.push(a); }
+    for (let i = 0; i < BX.tractors; i++) { const a = makeAgent('tractor', R, inBox(...BX.tractor)); a.col = '#d14a2a'; vehicles.push(a); }
     for (let i = 0; i < 190; i++) {
       const a = makeAgent('person', R);
       a.side = R() < 0.5 ? 1 : -1; a.sp = 0.22 + R() * 0.18;
@@ -903,7 +908,7 @@
   }
 
   function updateTrain(dt) {
-    const ST = 28, MIN = 3.3, MAX = LAND_W - 3.3;
+    const ST = STOP_X, MIN = 3.3, MAX = LAND_W - 3.3;
     if (train.wait > 0) { train.wait -= dt; return; }
     const prev = train.c;
     train.c += train.v * train.dir * dt;
@@ -913,10 +918,11 @@
     }
   }
   function updateShip(dt) {
+    if (!SEA_W) return;
     if (ship.wait > 0) { ship.wait -= dt; return; }
     const prev = ship.y;
     ship.y += ship.dir * 0.6 * dt;
-    if ((prev - 8.5) * (ship.y - 8.5) <= 0 && ship.dir > 0) { ship.wait = 6; }
+    if ((prev - (PORT_Y0 + 2.5)) * (ship.y - (PORT_Y0 + 2.5)) <= 0 && ship.dir > 0) { ship.wait = 6; }
     if (ship.y > MH - 2.5) ship.dir = -1;
     if (ship.y < 1.5) ship.dir = 1;
   }
@@ -977,7 +983,7 @@
     const out = [], n = 4, cl = train.len / n;
     for (let i = 0; i < n; i++) {
       const x0 = train.c - train.len / 2 + i * cl + 0.04;
-      out.push({ x: x0, y: 15.31, w: cl - 0.08, d: 0.38, key: x0 + cl / 2 + 15.5, band: 1, head: (train.dir > 0 && i === n - 1) || (train.dir < 0 && i === 0) });
+      out.push({ x: x0, y: RAIL_Y + 0.31, w: cl - 0.08, d: 0.38, key: x0 + cl / 2 + RAIL_Y + 0.5, band: 1, head: (train.dir > 0 && i === n - 1) || (train.dir < 0 && i === 0) });
     }
     return out;
   }
@@ -990,7 +996,8 @@
     poly(c, qR(b.x + b.w, b.y + 0.06, b.y + b.d - 0.06, 3.6, 6.0), '#34495c');
   }
   function drawShip(c) {
-    const x = 48.6, y = ship.y - 1.4, w = 1.1, d = 2.8;
+    if (!SEA_W) return;
+    const x = SHIP_X, y = ship.y - 1.4, w = 1.1, d = 2.8;
     poly(c, [W(x, y + d, 0), W(x + w, y + d, 0), W(x + w, y + d + 0.4, 3.5), W(x, y + d + 0.4, 3.5)], '#a33b2a');
     prism(c, x, y, w, d, -1, 4.5, '#5d4c45', '#a33b2a', '#842f22', 'rgba(0,0,0,.3)');
     poly(c, qT(x + 0.08, y + 0.1, x + w - 0.08, y + d - 0.1, 3.55), '#7b6b5f');
@@ -1048,9 +1055,9 @@
     cam.y = top + (VH - top - pad - (BOUNDS.y1 - BOUNDS.y0) * cam.zoom) / 2 - BOUNDS.y0 * cam.zoom;
     if (VW < 860) { // スマホ：全体だと小さすぎるので、駅を中心に拡大して表示（ドラッグで周囲を見られる）
       const f = Math.min(2.2, Math.max(1, 0.62 / cam.zoom));
-      const [sx, sy] = toScreen(...W(28, 15, 0));
+      const [sx, sy] = toScreen(...W(STOP_X, RAIL_Y, 0));
       zoomAt(f, sx, sy);
-      const [nx, ny] = toScreen(...W(24, 15, 0));
+      const [nx, ny] = toScreen(...W(STOP_X - 4, RAIL_Y, 0));
       cam.x += VW / 2 - nx; cam.y += (VH + top) / 2 - ny;
     }
   }
@@ -1141,10 +1148,12 @@
 
   // 地域ごとの街区と代表点
   const ZBLOCKS = {}, REP = {};
+  let ZLIST = ZONE_ORDER;
   function initZoneInfo() {
     ZONE_ORDER.forEach(z => ZBLOCKS[z] = []);
     for (let by = 0; by < ROWS; by++) for (let bx = 0; bx < COLS; bx++) ZBLOCKS[LAYOUT[by][bx]].push([bx, by]);
-    ZONE_ORDER.forEach(z => {
+    ZLIST = ZONE_ORDER.filter(z => ZBLOCKS[z].length);   // この街に出てくる地域だけ（都市によっては0街区の地域がある）
+    ZLIST.forEach(z => {
       const bl = ZBLOCKS[z];
       const mx = bl.reduce((s, b) => s + b[0], 0) / bl.length, my = bl.reduce((s, b) => s + b[1], 0) / bl.length;
       let best = bl[0], bd = 1e9;
@@ -1164,8 +1173,10 @@
   function buildLegend() {
     const groups = ['住居系', '商業系', '工業系'];
     groups.forEach(g => {
+      const zs = ZLIST.filter(z => ZONES[z].group === g);
+      if (!zs.length) return;
       const h = document.createElement('div'); h.className = 'grp'; h.textContent = g; legend.appendChild(h);
-      ZONE_ORDER.filter(z => ZONES[z].group === g).forEach(z => {
+      zs.forEach(z => {
         const b = document.createElement('button');
         b.type = 'button'; b.style.setProperty('--zc', ZONES[z].color);
         b.innerHTML = `<span class="sw"></span><span>${ZONES[z].name}</span><small>${ZBLOCKS[z].length}街区</small>`;
@@ -1195,7 +1206,7 @@
 
   const tagEls = {};
   function buildTags() {
-    ZONE_ORDER.forEach(z => {
+    ZLIST.forEach(z => {
       const t = document.createElement('button');
       t.type = 'button'; t.className = 'tag'; t.style.setProperty('--zc', ZONES[z].color); t.textContent = ZONES[z].short;
       t.title = ZONES[z].name;
@@ -1313,7 +1324,7 @@
       if (from && (from.matches(':focus-visible') || hadFocusInCard)) card.querySelector('#cardTitle').focus({ preventScroll: true });
     } else if (!selectedFac) {
       card.hidden = true;
-      if (hadFocusInCard && returnFocus && document.contains(returnFocus)) (returnFocus.offsetParent !== null ? returnFocus : (returnFocus.closest('.pin') ? (facBtns[returnFocus.dataset.f] || legendBtns.A) : (legendBtns[returnFocus.dataset.z] || legendBtns.A))).focus({ preventScroll: true });
+      if (hadFocusInCard && returnFocus && document.contains(returnFocus)) (returnFocus.offsetParent !== null ? returnFocus : (returnFocus.closest('.pin') ? (facBtns[returnFocus.dataset.f] || legendBtns[ZLIST[0]]) : (legendBtns[returnFocus.dataset.z] || legendBtns[ZLIST[0]]))).focus({ preventScroll: true });
     }
   }
   /* ---------- 法的に意味のある施設 ---------- */
@@ -1412,7 +1423,7 @@
       if (VW < 860) ensureVisibleAt(facAnchor(selectedFac));
     } else if (!selected) {
       card.hidden = true;
-      if (hadFocusInCard && returnFocus && document.contains(returnFocus)) (returnFocus.offsetParent !== null ? returnFocus : (returnFocus.closest('.pin') ? (facBtns[returnFocus.dataset.f] || legendBtns.A) : (legendBtns[returnFocus.dataset.z] || legendBtns.A))).focus({ preventScroll: true });
+      if (hadFocusInCard && returnFocus && document.contains(returnFocus)) (returnFocus.offsetParent !== null ? returnFocus : (returnFocus.closest('.pin') ? (facBtns[returnFocus.dataset.f] || legendBtns[ZLIST[0]]) : (legendBtns[returnFocus.dataset.z] || legendBtns[ZLIST[0]]))).focus({ preventScroll: true });
     }
   }
   function ensureVisibleAt(p) {
@@ -1469,7 +1480,7 @@
   function updateOverlay() {
     // ラベル
     // ラベルが近いときは上にずらして重ならないようにする
-    const pts = ZONE_ORDER.map(z => { const r = REP[z]; const [sx, sy] = toScreen(...W(r.x, r.y, 0)); return { z, sx, sy, h: 30 }; });
+    const pts = ZLIST.map(z => { const r = REP[z]; const [sx, sy] = toScreen(...W(r.x, r.y, 0)); return { z, sx, sy, h: 30 }; });
     const placed = [];
     pts.slice().sort((a, b) => b.sy - a.sy).forEach(p => {
       const w = 34 + ZONES[p.z].short.length * 11;
@@ -1606,7 +1617,7 @@
     const g = strongColor ? groundStrong : groundNatural;
     ctx.drawImage(g, G_X0, G_Y0, G_W, G_H);
     // 波
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < (SEA_W ? 14 : 0); i++) {
       const wx = LAND_W + 0.5 + ((i * 37) % 6), wy = ((i * 53 + simT * 0.8) % (MH - 1)) + 0.5;
       const a = W(wx, wy), b = W(wx + 0.5, wy);
       line(ctx, a, b, 'rgba(255,255,255,.45)', 0.6);
@@ -1620,7 +1631,7 @@
     vehicles.forEach(a => dyn.push({ key: a.x + a.y, band: a.y < RAIL_Y ? 0 : a.y < RAIL_Y + 1 ? 1 : 2, v: a }));
     people.forEach(a => dyn.push({ key: a.x + a.y, band: a.y < RAIL_Y ? 0 : a.y < RAIL_Y + 1 ? 1 : 2, p: a }));
     trainCars().forEach(b => dyn.push({ key: b.key, band: 1, tr: b }));
-    dyn.push({ key: 48.6 + ship.y, band: ship.y < RAIL_Y ? 0 : 2, ship: true });
+    dyn.push({ key: SHIP_X + ship.y, band: ship.y < RAIL_Y ? 0 : 2, ship: true });
     dyn.push({ key: 1e6, band: 1, gates: true });
     dyn.sort(byDepth);
     sorted = mergeSorted(OBJS, dyn);
@@ -1669,6 +1680,6 @@
     else { cam.x += VW / 2 - toScreen(cx, cy)[0]; cam.y += VH / 2 - toScreen(cx, cy)[1]; }
   });
   // 動作確認用
-  window.__diorama = { FAC_OBJS, nearestProtected, selectFac, facAnchor, get selectedFac() { return selectedFac; }, pickAt, get paused() { return paused; }, get cam() { return { ...cam }; }, select, ZONES, LAYOUT, neighborsOf, fit, pickZone, toScreen, W, REP, ZBLOCKS, SIGN_STATS, setXray(v) { xray = v; }, get selected() { return selected; } };
+  window.__diorama = { FAC_OBJS, nearestProtected, selectFac, facAnchor, get selectedFac() { return selectedFac; }, pickAt, get paused() { return paused; }, get cam() { return { ...cam }; }, select, ZONES, LAYOUT, neighborsOf, fit, pickZone, toScreen, W, REP, ZBLOCKS, SIGN_STATS, setXray(v) { xray = v; }, get selected() { return selected; }, CITY: CFG.id, SP };
   requestAnimationFrame(frame);
 })();
