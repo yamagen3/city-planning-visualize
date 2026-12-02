@@ -391,7 +391,7 @@
       fillSurf(ox, oy, 'grass');
       if (key === '3,1') { // 小学校
         fillSurf(ox, oy, 'yard', 0, 2, 3, 3);
-        apartment(ox + 0.15, oy + 0.25, 3.7, 1.25, 3, R, { wall: '#f2efe8', sign: '小学校', signBg: '#2b6cb0' }).fac = 'school';
+        Object.assign(apartment(ox + 0.15, oy + 0.25, 3.7, 1.25, 3, R, { wall: '#f2efe8', sign: '小学校', signBg: '#2b6cb0' }), { fac: 'school', site: { x: ox, y: oy, w: 4, d: 4 } });
         addObj({ // 時計塔
           x: ox + 1.75, y: oy + 0.55, w: 0.5, d: 0.5, ht: 30, kind: 'clock',
           draw(c) {
@@ -401,7 +401,7 @@
             line(c, [p[0] - 2, p[1] - 1], [p[0] - 2, p[1] - 2.8], '#333', 0.4); line(c, [p[0] - 2, p[1] - 1], [p[0] - 0.8, p[1] - 0.6], '#333', 0.4);
             c._wallR = '#cfc9bd'; c._wallL = '#f2efe8'; hipRoof(c, this, 23, 5, '#2b6cb0');
           }
-        }).fac = 'school';
+        }).fac = 'school2';
         warehouse(ox + 2.5, oy + 1.65, 1.3, 0.7, 6, R, { wall: '#e8e1d0', roof: '#5b7a99' });
         for (let i = 0; i < 4; i++) tree(ox + 0.3 + i * 1.1, oy + 3.85, R, 0.8);
         return;
@@ -433,7 +433,7 @@
           shop(lx + 0.25, ly + 0.35, 1.4, 1.1, 1, R, { band: pick(R, ['#2f9e6a', '#2b6cb0', '#e67e22']), sign: 'コンビニ', awning: '#ffffff' }).fac = 'conbini';
         } else if (key === '4,1' && k === 0) { // 保育所
           setSurf(lx, ly + 1, 'yard'); setSurf(lx + 1, ly + 1, 'yard');
-          addObj({
+          Object.assign(addObj({
             x: lx + 0.25, y: ly + 0.25, w: 1.5, d: 0.9, ht: 14, kind: 'nursery',
             draw(c) {
               box(c, this, 0, FH, '#fff3d6');
@@ -442,8 +442,8 @@
               gable(c, this, FH, 4, '#ed8936', 'x');
               signText(c, this, FH - 1.2, '保育所', '#d69e2e', '#fff');
             }
-          }).fac = 'nursery';
-          playground(lx + 0.6, ly + 1.3).fac = 'nursery';
+          }), { fac: 'nursery', site: { x: lx, y: ly, w: 2, d: 2 } });
+          playground(lx + 0.6, ly + 1.3);
         } else if (k === (special + 2) % 4) {
           apartment(lx + 0.2, ly + 0.3, 1.6, 1.1, 2, R, { per: 2, wall: '#efe8dc', balcony: true });
         } else {
@@ -478,7 +478,7 @@
       fillSurf(ox, oy, 'grass');
       if (key === '3,2') { // 病院
         parking(ox, oy, [[0, 3], [1, 3], [2, 3], [3, 3]], R);
-        apartment(ox + 0.2, oy + 0.2, 3.5, 2.2, 6, R, { wall: '#f5f6f7', cross: true, sign: '病院', signBg: '#2f855a', win: '#7fa0b8' }).fac = 'hospital';
+        Object.assign(apartment(ox + 0.2, oy + 0.2, 3.5, 2.2, 6, R, { wall: '#f5f6f7', cross: true, sign: '病院', signBg: '#2f855a', win: '#7fa0b8' }), { fac: 'hospital', site: { x: ox, y: oy, w: 4, d: 4 } });
         return;
       }
       apartment(ox + 0.2, oy + 0.25, 3.5, 1.0, 4 + Math.floor(R() * 2), R);
@@ -1068,7 +1068,7 @@
     const [wx, wy] = toWorld(sx, sy);
     for (let i = sorted.length - 1; i >= 0; i--) {
       const o = sorted[i];
-      if (!o.cv || !o.zone || (xray && TALL.has(o.kind) && !o.fac)) continue;
+      if (!o.cv || !o.zone || (xray && TALL.has(o.kind))) continue;
       if (alphaAt(o, wx, wy) > 60) return { zone: o.zone, fac: o.fac || null };
     }
     const gx = (wx / HW + wy / HH) / 2, gy = (wy / HH - wx / HW) / 2;
@@ -1109,6 +1109,7 @@
     if (drag && !moved && pointers.size === 0) {
       const hit = pickAt(e.offsetX, e.offsetY);
       if (hit.fac) { selectFac(hit.fac === selectedFac ? null : hit.fac); }
+      else if (!hit.zone && selectedFac) selectFac(null);
       else {
         select(hit.zone && hit.zone === selected ? null : hit.zone);
         if (selected && VW < 860) ensureVisible(selected);
@@ -1134,7 +1135,7 @@
    * UI：凡例・カード・リーダーライン
    * ============================================================ */
   let selected = null, strongColor = false, showTags = true, paused = false, xray = false;
-  const TALL = new Set(['tower', 'apt', 'chimney', 'tank', 'factory', 'plant']);
+  const TALL = new Set(['tower', 'apt', 'chimney', 'tank', 'factory', 'plant', 'clock', 'cabaret']);
   const legend = document.getElementById('legend');
   const legendBtns = {};
 
@@ -1303,7 +1304,7 @@
     selected = z || null;
     if (selected) { selectedFac = null; syncFacButtons(); }
     Object.entries(legendBtns).forEach(([k, b]) => { b.classList.toggle('on', k === selected); b.setAttribute('aria-pressed', String(k === selected)); });
-    statusEl.textContent = selected ? `${ZONES[selected].name}を表示中` : '';
+    if (selected || !selectedFac) statusEl.textContent = selected ? `${ZONES[selected].name}を表示中` : '';
     if (selected) {
       card.hidden = false;
       renderCard(selected);
@@ -1322,15 +1323,21 @@
   const pinEls = {}, facBtns = {};
   const center = o => [o.x + o.w / 2, o.y + o.d / 2];
   function initFacilities() {
-    OBJS.forEach(o => { if (o.fac) (FAC_OBJS[o.fac] = FAC_OBJS[o.fac] || []).push(o); });
+    OBJS.forEach(o => { if (o.fac === 'school2') o.fac = 'school'; else if (o.fac) (FAC_OBJS[o.fac] = FAC_OBJS[o.fac] || []).push(o); });
   }
   // 風俗営業等から最も近い保護対象施設
+  const siteOf = o => o.site || { x: o.x, y: o.y, w: o.w, d: o.d };
+  function rectGap(a, b) { // 2つの矩形のすき間（a の最寄り点, b の最寄り点, 距離）
+    const ax = Math.max(a.x, Math.min(b.x + b.w, a.x + a.w)), bx = Math.max(b.x, Math.min(ax, b.x + b.w));
+    const ay = Math.max(a.y, Math.min(b.y + b.d, a.y + a.d)), by = Math.max(b.y, Math.min(ay, b.y + b.d));
+    const pa = [Math.max(a.x, Math.min(bx, a.x + a.w)), Math.max(a.y, Math.min(by, a.y + a.d))];
+    return { pa, pb: [bx, by], d: Math.hypot(pa[0] - bx, pa[1] - by) };
+  }
   function nearestProtected(o) {
     let best = null;
     Object.keys(FACILITIES).filter(f => FACILITIES[f].protected).forEach(f => (FAC_OBJS[f] || []).forEach(p => {
-      const [ax, ay] = center(o), [bx, by] = center(p);
-      const d = Math.hypot(ax - bx, ay - by) * TILE_M;
-      if (!best || d < best.d) best = { d, f, o: p };
+      const g = rectGap(o, siteOf(p)), d = g.d * TILE_M;
+      if (!best || d < best.d) best = { d, f, o: p, pa: g.pa, pb: g.pb };
     }));
     return best;
   }
@@ -1357,7 +1364,7 @@
   }
   function syncFacButtons() {
     Object.entries(facBtns).forEach(([k, b]) => { b.classList.toggle('on', k === selectedFac); b.setAttribute('aria-pressed', String(k === selectedFac)); });
-    Object.entries(pinEls).forEach(([k, p]) => p.classList.toggle('on', k === selectedFac));
+    Object.entries(pinEls).forEach(([k, p]) => { p.classList.toggle('on', k === selectedFac); p.setAttribute('aria-pressed', String(k === selectedFac)); });
   }
   function renderFacCard(f) {
     const F = FACILITIES[f], objs = FAC_OBJS[f];
@@ -1365,9 +1372,9 @@
     let dist = '';
     if (F.adult) {
       const n = objs.map(nearestProtected).filter(Boolean).sort((a, b) => a.d - b.d)[0];
-      if (n) dist = `<p class="dist">このジオラマで最も近い保護対象施設（${FACILITIES[n.f].name}）まで <b>約${Math.round(n.d / 10) * 10}m</b>（1マス≒10mとして計算）。地図の円は保護対象施設から100mの範囲です。</p>`;
+      if (n) dist = `<p class="dist">このジオラマで最も近い保護対象施設（${FACILITIES[n.f].name}）の敷地まで <b>約${Math.round(n.d / 10) * 10}m</b>（1マス≒10mとして概算）。地図の点線は保護対象施設の敷地から100mの範囲です（実際の距離は条例で決まり、100〜200mなど地域で異なります）。</p>`;
     } else if (F.protected) {
-      dist = `<p class="dist">地図の円は、この施設から100mの範囲です。条例によっては、この範囲で風俗営業やパチンコ店の営業ができません。</p>`;
+      dist = `<p class="dist">地図の点線は、この施設の敷地から100mの範囲の例です。条例で定める距離（地域により異なる）の中では、風俗営業やパチンコ店は営業できません。</p>`;
     }
     card.style.setProperty('--zc', F.color);
     card.innerHTML = `
@@ -1378,7 +1385,7 @@
       </header>
       <section><h4>建てられる用途地域（地図にも色で表示）</h4>
         <div class="matrix">${ZONE_ORDER.map((z, i) => { const m = F.matrix[i]; return `<span class="m m${'○▲×'.indexOf(m)}" title="${ZONES[z].name}：${MARK_LABEL[m]}"><i style="background:${ZONES[z].color}"></i>${ZONES[z].short}<b>${m}</b></span>`; }).join('')}</div>
-        <p class="note-s">○ 建てられる　▲ 条件付き（規模など）　× 建てられない</p>
+        <p class="note-s">○ 建てられる　▲ 規模などの条件付きで建てられる　× 建てられない${F.adult ? '<br>※建築基準法で建てられても、風営法の条例で住居系の地域や保護対象施設の近くでは営業できないことが多く、建築と営業の可否は別に判断されます。' : ''}</p>
       </section>
       ${dist}
       <section><h4>ポイント</h4><ul>${F.points.map(t => `<li>${esc(t)}</li>`).join('')}</ul></section>
@@ -1421,18 +1428,32 @@
       const x0 = bx * PITCH + 1, y0 = by * PITCH + 1;
       poly(c, qT(x0, y0, x0 + 4, y0 + 4, 0), MARK_COL[m]);
     }
+    // ×・▲の街区には記号も重ねて、色だけに頼らない
+    for (let by = 0; by < ROWS; by++) for (let bx = 0; bx < COLS; bx++) {
+      const mk = F.matrix[ZONE_ORDER.indexOf(LAYOUT[by][bx])];
+      if (mk === '○') continue;
+      const p = W(bx * PITCH + 3, by * PITCH + 3, 0);
+      c.font = 'bold 14px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.lineWidth = 3; c.strokeStyle = 'rgba(255,255,255,.85)'; c.strokeText(mk, p[0], p[1]);
+      c.fillStyle = mk === '×' ? '#9b2c2c' : '#8a6500'; c.fillText(mk, p[0], p[1]);
+    }
     if (F.adult || F.protected) {
       const r = 100 / TILE_M;
-      Object.keys(FACILITIES).filter(k => FACILITIES[k].protected).forEach(k => {
-        const seen = new Set();
-        (FAC_OBJS[k] || []).forEach(o => {
-          const [cx, cy] = center(o), key = Math.round(cx) + ',' + Math.round(cy);
-          if (seen.has(key)) return; seen.add(key);
-          const p = W(cx, cy, 0);
-          c.beginPath(); c.ellipse(p[0], p[1], r * HW * Math.SQRT2, r * HH * Math.SQRT2, 0, 0, Math.PI * 2);
-          c.fillStyle = 'rgba(214,51,108,.10)'; c.fill();
-          c.save(); c.setLineDash([5, 4]); c.strokeStyle = '#d6336c'; c.lineWidth = 1.4; c.stroke(); c.restore();
-        });
+      Object.keys(FACILITIES).filter(k => FACILITIES[k].protected).forEach(k => (FAC_OBJS[k] || []).forEach(o => {
+        const st = siteOf(o), pts = [];
+        const corners = [[st.x + st.w, st.y + st.d, 0], [st.x, st.y + st.d, Math.PI / 2], [st.x, st.y, Math.PI], [st.x + st.w, st.y, Math.PI * 1.5]];
+        corners.forEach(([cx, cy, a0]) => { for (let i = 0; i <= 8; i++) { const a = a0 + i / 8 * Math.PI / 2; pts.push(W(cx + Math.cos(a) * r, cy + Math.sin(a) * r, 0)); } });
+        poly(c, pts, 'rgba(214,51,108,.10)');
+        c.save(); c.setLineDash([5, 4]); poly(c, pts, null, '#d6336c', 1.4); c.restore();
+        poly(c, qT(st.x, st.y, st.x + st.w, st.y + st.d, 0), null, '#d6336c', 1.2);
+      }));
+      if (F.adult) (FAC_OBJS[f] || []).forEach(o => {
+        const n = nearestProtected(o); if (!n) return;
+        const a = W(...n.pa, 0), b = W(...n.pb, 0);
+        line(c, a, b, '#fff', 3.5); line(c, a, b, '#d6336c', 1.6);
+        const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], label = `約${Math.round(n.d / 10) * 10}m`;
+        c.font = 'bold 11px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.lineWidth = 3; c.strokeStyle = '#fff'; c.strokeText(label, m[0], m[1] - 8); c.fillStyle = '#9f1f55'; c.fillText(label, m[0], m[1] - 8);
       });
     }
   }

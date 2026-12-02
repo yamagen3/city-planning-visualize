@@ -115,8 +115,10 @@ function collectClickable() {
           if (F.adult) { const n = D.nearestProtected(o); if (n && n.d < 100) out.tooClose.push(`${F.name}→${FACILITIES[n.f].name} ${Math.round(n.d)}m`); }
         });
       }
+      out.badMatrix = Object.entries(FACILITIES).filter(([, F]) => F.matrix.length !== 13 || /[^○▲×]/.test(F.matrix)).map(([k]) => k);
       return out;
     });
+    r.hudOverflow = await p.evaluate(() => { const h = document.querySelector('.hud'); return h.scrollWidth > h.clientWidth + 1; });
     const facN = await p.$$eval('#facilities button', bs => bs.length);
     r.facilities.cardProblems = [];
     for (let i = 0; i < facN; i++) {
@@ -132,7 +134,8 @@ function collectClickable() {
           pointVisible: px >= 0 && px <= st.width && py >= 0 && py <= st.height,
           pointCovered: ax >= c.left && ax <= c.right && ay >= c.top && ay <= c.bottom };
       });
-      if (!c.open || !c.inside || !c.pointVisible || c.pointCovered) r.facilities.cardProblems.push(c);
+      c.bothSelected = await p.evaluate(() => !!(window.__diorama.selected && window.__diorama.selectedFac));
+      if (c.bothSelected || !c.open || !c.inside || !c.pointVisible || c.pointCovered) r.facilities.cardProblems.push(c);
       if (c.f === 'cabaret') await p.screenshot({ path: path.join(out, `${name}-cabaret.png`) });
     }
     await p.keyboard.press('Escape');
@@ -148,9 +151,9 @@ function collectClickable() {
   }
   await browser.close();
   report.pass = !report.errors.length && Object.values(report.viewports).every(v =>
-    v.adjacencyOk && !v.signs.overflow.length && !v.cardProblems.length && v.minZoneClickable >= 90 && v.minClickableXray >= 60 &&
+    v.adjacencyOk && !v.signs.overflow.length && !v.cardProblems.length && v.minZoneClickable >= 90 && v.minClickableXray >= 95 &&
     v.a11y.pressed === 1 && v.a11y.tagsAreButtons && v.a11y.sectionSvg && v.a11y.diff && v.a11y.focusOnTitle && v.a11y.focusReturned && v.keepsViewOnResize &&
-    v.facilities.count > 0 && !v.facilities.mismatch.length && !v.facilities.tooClose.length && !v.facilities.cardProblems.length) &&
+    v.facilities.count > 0 && !v.facilities.mismatch.length && !v.facilities.tooClose.length && !v.facilities.cardProblems.length && !v.facilities.badMatrix.length && !v.hudOverflow) &&
     report.reducedMotionPaused;
   console.log(JSON.stringify(report, null, 1));
   process.exit(report.pass ? 0 : 1);
