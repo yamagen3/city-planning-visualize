@@ -77,13 +77,44 @@ function collectClickable() {
       }));
       if (i === 9) await p.screenshot({ path: path.join(out, `${name}-select.png`) });
     }
+    // アクセシビリティ・操作性
+    r.a11y = await p.evaluate(() => ({
+      pressed: document.querySelectorAll('.legend button[aria-pressed="true"]').length,
+      tagsAreButtons: [...document.querySelectorAll('#tags .tag')].every(t => t.tagName === 'BUTTON'),
+      sectionSvg: !!document.querySelector('#card .section svg path'),
+      diff: !!document.querySelector('#card .diff')
+    }));
+    await p.keyboard.press('Escape');
+    await p.locator('.legend button').nth(3).focus();
+    await p.keyboard.press('Enter');
+    r.a11y.focusOnTitle = await p.evaluate(() => document.activeElement && document.activeElement.id === 'cardTitle');
+    await p.keyboard.press('Escape');
+    r.a11y.focusReturned = await p.evaluate(() => document.activeElement && document.activeElement.closest('.legend') !== null);
+    // 高さだけのリサイズでは視点を保つ
+    const box = await p.locator('#city').boundingBox();
+    await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await p.mouse.down(); await p.mouse.move(box.x + box.width / 2 - 80, box.y + box.height / 2 - 40, { steps: 5 }); await p.mouse.up();
+    const before = await p.evaluate(() => window.__diorama.cam);
+    await p.setViewportSize({ width: vp.width, height: vp.height - 60 });
+    await p.waitForTimeout(100);
+    const after = await p.evaluate(() => window.__diorama.cam);
+    r.keepsViewOnResize = Math.abs(before.zoom - after.zoom) < 1e-6;
+    await p.setViewportSize(vp);
     r.cardProblems = cards.filter(c => !c.inside || !c.pointVisible || c.pointCovered || c.hudCovered || !c.leader);
     report.viewports[name] = r;
     await p.close();
   }
+  {
+    const p = await browser.newPage({ viewport: { width: 1200, height: 800 }, reducedMotion: 'reduce' });
+    await p.goto(url); await p.waitForTimeout(300);
+    report.reducedMotionPaused = await p.evaluate(() => window.__diorama.paused);
+    await p.close();
+  }
   await browser.close();
   report.pass = !report.errors.length && Object.values(report.viewports).every(v =>
-    v.adjacencyOk && !v.signs.overflow.length && !v.cardProblems.length && v.minZoneClickable >= 90 && v.minClickableXray >= 60);
+    v.adjacencyOk && !v.signs.overflow.length && !v.cardProblems.length && v.minZoneClickable >= 90 && v.minClickableXray >= 60 &&
+    v.a11y.pressed === 1 && v.a11y.tagsAreButtons && v.a11y.sectionSvg && v.a11y.diff && v.a11y.focusOnTitle && v.a11y.focusReturned && v.keepsViewOnResize) &&
+    report.reducedMotionPaused;
   console.log(JSON.stringify(report, null, 1));
   process.exit(report.pass ? 0 : 1);
 })();

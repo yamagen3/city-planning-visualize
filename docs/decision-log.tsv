@@ -5,3 +5,12 @@ time	phase	decision	reason	evidence	result
 2026-12-02T02:40Z	round1	「建物を透かす」ボタンを追加（中高層を半透明・クリック対象外）	超高層の裏の街区を選べるようにする	透かし時の最小クリック率 100%	kept
 2026-12-02T02:45Z	round1	スマホ: 初期表示を駅中心に拡大、ステージ70vh、HUD1行化、選択地点をカードとHUDの間へ	既知課題: スマホでマップが小さい・カードが覆う	cardProblems 0（hudCovered 含む）	kept
 2026-12-02T02:45Z	round1	PCのカードに max-height を設定	田園住居カードが画面外にはみ出していた	inside=false→true	kept
+2026-12-02T02:55Z	review1	3モデル（Opus・Sonnet・Haiku）でレビュー。Fableは利用枠不足で実行できずHaikuで代替	pstack /interrogate 相当	指摘 計36件（重複あり）	-
+2026-12-02T03:00Z	review1	却下: 準工業で大規模集客施設は不可（Sonnet）	建築基準法別表第二上、10,000㎡超の店舗等は近隣商業・商業・準工業で可（地方都市は特別用途地区で制限）	国交省の用途制限一覧の記憶による	dismissed
+2026-12-02T03:00Z	round2	二中高の事務所を2階建てに、準住居の整備工場を150㎡相当に縮小	3モデル中2つが指摘。カードの記述と図が矛盾	別表第二(に)項	kept
+2026-12-02T03:00Z	round2	zones.js 内容修正（道路斜線・外壁後退・日影の条件・作業場50㎡・二住の事務所・準住居のカラオケ・商業の建ぺい率緩和・9条の項番号）	複数モデルの指摘	法52-56条・別表第二	kept
+2026-12-02T03:05Z	round2	アクセシビリティ: 凡例aria-pressed、ラベルをbutton化、カードをregion化しフォーカス移動・復帰、状態の読み上げ、canvasに説明、一時停止ボタンの状態矛盾解消	3モデル全員が指摘	verify: a11y項目すべてtrue	kept
+2026-12-02T03:05Z	round2	動きを減らす設定で一時停止開始、リサイズで視点を保持	3モデル全員が指摘	verify: reducedMotionPaused / keepsViewOnResize true	kept
+2026-12-02T03:05Z	round2	高さ規制の断面図と「似た地域との違い」をカードに追加	学習効果（Opus・Sonnet・Haikuが提案）	A/C/Jの断面図を目視確認	kept
+2026-12-02T03:05Z	round2	ラベルの重なり回避、オーバーレイ差分更新、静的オブジェクトの事前ソート、スマホHUDの拡大とズームボタン非表示	Opus・Haikuの指摘	verify pass	kept
+2026-12-02T03:05Z	round2	保留: スマホのカード折りたたみ（ピーク表示）	次ラウンドで再評価	-	backlog

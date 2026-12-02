@@ -468,7 +468,7 @@
         return;
       }
       apartment(ox + 0.2, oy + 0.2, 2.0, 2.0, 7 + Math.floor(R() * 2), R);
-      apartment(ox + 2.5, oy + 0.3, 1.3, 1.3, 3, R, { wall: '#dfe4e8', sign: '事務所', signBg: '#4a5568' });
+      apartment(ox + 2.5, oy + 0.3, 1.3, 1.3, 2, R, { wall: '#dfe4e8', sign: '事務所', signBg: '#4a5568' });
       house(ox + 2.6, oy + 2.4, R);
       apartment(ox + 0.2, oy + 2.7, 1.8, 1.0, 5, R);
       tree(ox + 3.6, oy + 1.9, R, 0.7);
@@ -513,7 +513,7 @@
       });
       setSurf(ox + 2, oy + 2, 'parking'); setSurf(ox + 3, oy + 2, 'parking');
       for (let i = 0; i < 4; i++) PARKED.push({ x: ox + 2.15 + i * 0.45, y: oy + 2.35, col: pick(R, ['#c0392b', '#ecf0f1', '#2c3e50', '#2980b9']) });
-      factory(ox + 0.3, oy + 2.5, 1.5, 1.2, 8, R, { sign: '整備工場', signBg: '#2d3748' });
+      factory(ox + 0.3, oy + 2.6, 1.2, 1.1, 8, R, { sign: '整備工場', signBg: '#2d3748' });
       warehouse(ox + 2.1, oy + 2.9, 1.7, 0.9, 8, R);
     },
     I(ox, oy, R) {
@@ -656,7 +656,7 @@
     const cv = document.createElement('canvas');
     cv.width = Math.max(1, Math.ceil((maxX - minX) * SS));
     cv.height = Math.max(1, Math.ceil((maxY - minY) * SS));
-    const c = cv.getContext('2d');
+    const c = cv.getContext('2d', { willReadFrequently: true });
     c.setTransform(SS, 0, 0, SS, -minX * SS, -minY * SS);
     c.lineJoin = 'round';
     o.draw(c);
@@ -980,8 +980,11 @@
   const tagsEl = document.getElementById('tags');
   const card = document.getElementById('card');
   const hoverTip = document.getElementById('hover');
+  const statusEl = document.getElementById('status');
+  const btnPause = document.getElementById('btnPause');
 
   const cam = { zoom: 1, x: 0, y: 0 };
+  let userMoved = false;
   let VW = 0, VH = 0, DPR = 1;
   const BOUNDS = { x0: W(0, MH)[0] - 10, x1: W(MW, 0)[0] + 10, y0: -150, y1: W(MW, MH)[1] + SLAB + 10 };
 
@@ -1042,13 +1045,13 @@
     if (pinch && pointers.size === 2) {
       const [a, b] = [...pointers.values()];
       const d = Math.hypot(a.x - b.x, a.y - b.y);
-      zoomAt((pinch.z * d / pinch.d) / cam.zoom, (a.x + b.x) / 2, (a.y + b.y) / 2);
+      zoomAt((pinch.z * d / pinch.d) / cam.zoom, (a.x + b.x) / 2, (a.y + b.y) / 2); userMoved = true;
       return;
     }
     if (drag) {
       const dx = e.offsetX - drag.x, dy = e.offsetY - drag.y;
       if (Math.abs(dx) + Math.abs(dy) > 4) { moved = true; canvas.classList.add('dragging'); }
-      if (moved) { cam.x = drag.cx + dx; cam.y = drag.cy + dy; }
+      if (moved) { cam.x = drag.cx + dx; cam.y = drag.cy + dy; userMoved = true; }
       return;
     }
     if (e.pointerType === 'mouse') setHover(pickZone(e.offsetX, e.offsetY), e.offsetX, e.offsetY);
@@ -1066,7 +1069,7 @@
   canvas.addEventListener('pointerup', endPointer);
   canvas.addEventListener('pointercancel', e => { pointers.delete(e.pointerId); drag = null; pinch = null; });
   canvas.addEventListener('pointerleave', () => setHover(null));
-  canvas.addEventListener('wheel', e => { e.preventDefault(); zoomAt(Math.exp(-e.deltaY * 0.0015), e.offsetX, e.offsetY); }, { passive: false });
+  canvas.addEventListener('wheel', e => { e.preventDefault(); userMoved = true; zoomAt(Math.exp(-e.deltaY * 0.0015), e.offsetX, e.offsetY); }, { passive: false });
 
   let hovered = null;
   function setHover(z, x, y) {
@@ -1115,7 +1118,11 @@
         const b = document.createElement('button');
         b.type = 'button'; b.style.setProperty('--zc', ZONES[z].color);
         b.innerHTML = `<span class="sw"></span><span>${ZONES[z].name}</span><small>${ZBLOCKS[z].length}街区</small>`;
-        b.addEventListener('click', () => { select(selected === z ? null : z); if (selected) ensureVisible(z); });
+        b.setAttribute('aria-pressed', 'false');
+        b.addEventListener('click', () => { select(selected === z ? null : z, b); if (selected) ensureVisible(z); });
+        const hv = on => () => { hovered = on ? z : (hovered === z ? null : hovered); };
+        b.addEventListener('mouseenter', hv(true)); b.addEventListener('mouseleave', hv(false));
+        b.addEventListener('focus', hv(true)); b.addEventListener('blur', hv(false));
         legend.appendChild(b); legendBtns[z] = b;
       });
     });
@@ -1138,14 +1145,67 @@
   const tagEls = {};
   function buildTags() {
     ZONE_ORDER.forEach(z => {
-      const t = document.createElement('div');
-      t.className = 'tag'; t.style.setProperty('--zc', ZONES[z].color); t.textContent = ZONES[z].short;
+      const t = document.createElement('button');
+      t.type = 'button'; t.className = 'tag'; t.style.setProperty('--zc', ZONES[z].color); t.textContent = ZONES[z].short;
       t.title = ZONES[z].name;
-      t.addEventListener('click', () => select(selected === z ? null : z));
+      t.setAttribute('aria-label', ZONES[z].name);
+      t.addEventListener('click', () => select(selected === z ? null : z, t));
       tagsEl.appendChild(t); tagEls[z] = t;
     });
   }
 
+  // 高さ規制の断面図（南側道路 → 敷地 → 北側の隣地）。数値は代表例
+  const SECTION = {
+    A: { abs: 10, road: 1.25, north: [5, 1.25] }, B: { abs: 10, road: 1.25, north: [5, 1.25] }, H: { abs: 10, road: 1.25, north: [5, 1.25] },
+    C: { road: 1.25, north: [10, 1.25], adj: [20, 1.25] }, D: { road: 1.25, north: [10, 1.25], adj: [20, 1.25] },
+    E: { road: 1.25, adj: [20, 1.25] }, F: { road: 1.25, adj: [20, 1.25] }, G: { road: 1.25, adj: [20, 1.25] },
+    I: { road: 1.5, adj: [31, 2.5] }, J: { road: 1.5, adj: [31, 2.5] }, K: { road: 1.5, adj: [31, 2.5] }, L: { road: 1.5, adj: [31, 2.5] }, M: { road: 1.5, adj: [31, 2.5] }
+  };
+  function sectionSvg(z) {
+    const s = SECTION[z], col = ZONES[z].color;
+    const Wd = 300, Hd = 150, g = 132, k = 4.4, road = 8, site = 24, x0 = 12; // 1m = k px
+    const X = m => x0 + m * k, Y = h => g - h * k, maxH = 28;
+    const lim = d => { // 道路の反対側からの距離 d（m）での高さ上限
+      let h = maxH;
+      if (s.road) h = Math.min(h, s.road * d);
+      const back = road + site - d; // 北側境界までの距離
+      if (s.north) h = Math.min(h, s.north[0] + s.north[1] * back);
+      if (s.adj) h = Math.min(h, s.adj[0] + s.adj[1] * back);
+      if (s.abs) h = Math.min(h, s.abs);
+      return h;
+    };
+    let env = `M${X(road)},${Y(0)}`;
+    for (let d = road; d <= road + site + 0.01; d += 0.5) env += ` L${X(d)},${Y(lim(d))}`;
+    env += ` L${X(road + site)},${Y(0)} Z`;
+    const lines = [];
+    if (s.road) lines.push(`<line x1="${X(0)}" y1="${Y(0)}" x2="${X(maxH / s.road)}" y2="${Y(maxH)}" class="l"/><text x="${X(0) + 2}" y="${Y(maxH) + 10}">道路斜線 ${s.road}</text>`);
+    if (s.north) lines.push(`<line x1="${X(road + site)}" y1="${Y(s.north[0])}" x2="${X(road + site - (maxH - s.north[0]) / s.north[1])}" y2="${Y(maxH)}" class="l"/><text x="${X(road + site) + 3}" y="${Y(s.north[0]) + 3}">北側斜線 ${s.north[0]}m+${s.north[1]}</text>`);
+    if (s.adj && s.adj[0] >= maxH) lines.push(`<text x="${X(road + site) + 3}" y="${Y(maxH) + 10}">隣地斜線は${s.adj[0]}m超から</text><text x="${X(road + site) + 3}" y="${Y(maxH) + 20}">（図の範囲外）</text>`);
+    else if (s.adj) lines.push(`<line x1="${X(road + site)}" y1="${Y(s.adj[0])}" x2="${X(road + site - (maxH - s.adj[0]) / s.adj[1])}" y2="${Y(maxH)}" class="l"/><text x="${X(road + site) + 3}" y="${Y(s.adj[0]) + 3}">隣地斜線 ${s.adj[0]}m+${s.adj[1]}</text>`);
+    if (s.abs) lines.push(`<line x1="${X(road)}" y1="${Y(s.abs)}" x2="${X(road + site)}" y2="${Y(s.abs)}" class="l abs"/><text x="${X(road + site) + 3}" y="${Y(s.abs) + 12}">絶対高さ 10m（12m）</text>`);
+    return `<figure class="section"><svg viewBox="0 0 ${Wd} ${Hd}" overflow="hidden" role="img" aria-label="${ZONES[z].short}の高さ制限の断面イメージ">
+      <path d="${env}" fill="${rgba(col, 0.35)}" stroke="${col}" stroke-width="1.5"/>
+      ${lines.join('')}
+      <line x1="4" y1="${g}" x2="${Wd - 4}" y2="${g}" stroke="#555"/>
+      <rect x="${X(0)}" y="${g}" width="${road * k}" height="6" fill="#777"/>
+      <text x="${X(0)}" y="${Hd - 4}">道路8m</text><text x="${X(road + site / 2)}" y="${Hd - 4}" text-anchor="middle">敷地（南 → 北）</text><text x="${X(road + site) + 3}" y="${Hd - 4}">北側の隣地</text>
+    </svg><figcaption>色の部分が建てられる高さの目安（道路幅8m・奥行24mの例。日影規制や容積率は含まない）</figcaption></figure>`;
+  }
+  const DIFF = {
+    A: '二低層と比べると、単独の店舗が建てられません（店舗兼用住宅の50㎡以下のみ）。',
+    B: '一低層と違い、150㎡以下・2階以下のコンビニや飲食店が建てられます。',
+    H: '一低層・二低層と同じ高さの規制で、農産物直売所や農家レストラン（500㎡以下）が建てられます。',
+    C: '二中高と比べると、事務所が建てられず、店舗も500㎡以下に限られます。',
+    D: '一中高と違い、1,500㎡以下・2階以下の店舗や事務所が建てられます。',
+    E: '二住と比べると、店舗・事務所は3,000㎡以下で、カラオケ・パチンコは建てられません。',
+    F: '一住と違い、カラオケ・パチンコや10,000㎡以下の店舗が建てられます。',
+    G: '二住と違い、自動車の車庫や150㎡以下の修理工場、客席200㎡未満の劇場が建てられます。',
+    I: '商業と比べると、容積率は500%までで、キャバレー等は建てられません。',
+    J: '近隣商業と違い、容積率は最大1,300%。日影規制の対象にもなりません。',
+    K: '工業と比べると、危険性の大きい工場は建てられませんが、学校や病院、ホテルが建てられます。',
+    L: '準工業と違い、危険性の大きい工場も建てられますが、学校・病院・ホテルは建てられません。',
+    M: '工業と違い、住宅（寮を含む）や店舗も建てられない、工場のための地域です。'
+  };
   function esc(s) { return String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch])); }
   function renderCard(z) {
     const Z = ZONES[z];
@@ -1154,27 +1214,41 @@
     card.innerHTML = `
       <header>
         <span class="group">${Z.group}</span>
-        <h3>${Z.name}</h3>
+        <h3 id="cardTitle" tabindex="-1">${Z.name}</h3>
         <button class="close" type="button" aria-label="閉じる">×</button>
       </header>
-      <p class="purpose">${esc(Z.purpose)}<small>都市計画法 第9条</small></p>
+      <p class="purpose">${esc(Z.purpose)}<small>都市計画法 第9条第${Z.art}項</small></p>
       <div class="stats">
         <div class="stat"><b>建ぺい率（指定の選択肢）</b><span>${Z.kenpei}</span></div>
         <div class="stat"><b>容積率（指定の選択肢）</b><span>${Z.yoseki}</span></div>
       </div>
-      <section><h4>高さ・形のルール</h4><ul>${Z.height.map(h => `<li>${esc(h)}</li>`).join('')}</ul></section>
+      <p class="note-s">${esc(KENPEI_NOTE)} 実際の値は自治体が上の選択肢から指定します。</p>
+      ${DIFF[z] ? `<section class="diff"><h4>似た地域との違い</h4><p>${esc(DIFF[z])}</p></section>` : ''}
+      <section><h4>高さ・形のルール</h4>${sectionSvg(z)}<ul>${Z.height.map(h => `<li>${esc(h)}</li>`).join('')}</ul></section>
       <section><h4>建てられるものの例</h4><div class="chips">${Z.ok.map(s => `<span class="chip ok">○ ${esc(s)}</span>`).join('')}</div></section>
       <section><h4>建てられないものの例</h4><div class="chips">${Z.ng.map(s => `<span class="chip ng">× ${esc(s)}</span>`).join('')}</div></section>
       <section><h4>ジオラマの見どころ</h4><p class="look">${esc(Z.look)}</p></section>
       <section class="neighbors"><h4>この街で隣り合う地域</h4><div class="chips">${nb.map(n => `<button type="button" data-z="${n}"><i style="background:${ZONES[n].color}"></i>${ZONES[n].short}</button>`).join('')}</div></section>`;
     card.querySelector('.close').addEventListener('click', () => select(null));
-    card.querySelectorAll('[data-z]').forEach(b => b.addEventListener('click', () => { select(b.dataset.z); ensureVisible(b.dataset.z); }));
+    card.querySelectorAll('[data-z]').forEach(b => b.addEventListener('click', () => { select(b.dataset.z, legendBtns[b.dataset.z]); ensureVisible(b.dataset.z); }));
     card.scrollTop = 0;
   }
-  function select(z) {
+  let returnFocus = null;
+  function select(z, from) {
+    const hadFocusInCard = card.contains(document.activeElement);
     selected = z || null;
-    Object.entries(legendBtns).forEach(([k, b]) => b.classList.toggle('on', k === selected));
-    if (selected) { renderCard(selected); card.hidden = false; } else { card.hidden = true; }
+    Object.entries(legendBtns).forEach(([k, b]) => { b.classList.toggle('on', k === selected); b.setAttribute('aria-pressed', String(k === selected)); });
+    statusEl.textContent = selected ? `${ZONES[selected].name}を表示中` : '';
+    if (selected) {
+      card.hidden = false;
+      renderCard(selected);
+      if (from) returnFocus = from;
+      // キーボード操作で開いたときは見出しへフォーカスを移す
+      if (from && (from.matches(':focus-visible') || hadFocusInCard)) card.querySelector('#cardTitle').focus({ preventScroll: true });
+    } else {
+      card.hidden = true;
+      if (hadFocusInCard && returnFocus && document.contains(returnFocus)) returnFocus.focus({ preventScroll: true });
+    }
   }
   function ensureVisible(z) {
     const r = REP[z], p = toScreen(...W(r.x, r.y, 0));
@@ -1182,22 +1256,27 @@
     if (p[0] < 40 || p[0] > VW - 40 || p[1] < 60 || p[1] > VH - 40) { cam.x += VW / 2 - p[0]; cam.y += VH / 2 - p[1]; }
   }
 
-  function updateOverlay(t) {
+  let lastSvg = '';
+  function updateOverlay() {
     // ラベル
-    ZONE_ORDER.forEach(z => {
+    // ラベルが近いときは上にずらして重ならないようにする
+    const pts = ZONE_ORDER.map(z => { const r = REP[z]; const [sx, sy] = toScreen(...W(r.x, r.y, 0)); return { z, sx, sy, h: 30 }; });
+    const placed = [];
+    pts.slice().sort((a, b) => b.sy - a.sy).forEach(p => {
+      const w = 34 + ZONES[p.z].short.length * 11;
+      let guard = 0;
+      while (guard++ < 6 && placed.some(q => Math.abs(q.sx - p.sx) < (q.w + w) / 2 + 4 && Math.abs((q.sy - q.h) - (p.sy - p.h)) < 24)) p.h += 24;
+      p.w = w; placed.push(p);
+    });
+    let svg = '';
+    pts.forEach(({ z, sx, sy, h }) => {
       const el = tagEls[z];
       if (!showTags) { el.style.display = 'none'; return; }
       el.style.display = '';
-      const r = REP[z];
-      const [sx, sy] = toScreen(...W(r.x, r.y, 0));
-      el.style.left = sx + 'px'; el.style.top = (sy - 30) + 'px';
+      el.style.left = sx + 'px'; el.style.top = (sy - h) + 'px';
       el.classList.toggle('dim', !!selected && z !== selected);
-    });
-    let svg = '';
-    if (showTags) ZONE_ORDER.forEach(z => {
-      const r = REP[z]; const [sx, sy] = toScreen(...W(r.x, r.y, 0));
       const op = selected && z !== selected ? 0.3 : 0.9;
-      svg += `<line x1="${sx}" y1="${sy}" x2="${sx}" y2="${sy - 30}" stroke="${ZONES[z].color}" stroke-width="2" opacity="${op}"/><circle cx="${sx}" cy="${sy}" r="3" fill="#fff" stroke="${ZONES[z].color}" stroke-width="2" opacity="${op}"/>`;
+      svg += `<line x1="${sx}" y1="${sy}" x2="${sx}" y2="${sy - h}" stroke="${ZONES[z].color}" stroke-width="2" opacity="${op}"/><circle cx="${sx}" cy="${sy}" r="3" fill="#fff" stroke="${ZONES[z].color}" stroke-width="2" opacity="${op}"/>`;
     });
     // 選択中のリーダーライン
     if (selected && !card.hidden) {
@@ -1220,24 +1299,26 @@
         const ex = left ? ax + 36 : ax - 36;
         d = `M${px},${py} L${ex},${ay} L${ax},${ay}`;
       }
-      const pulse = 6 + Math.sin(t * 4) * 2;
+      const pulse = 6 + Math.sin(simT * 4) * 2;
       svg += `<path d="${d}" fill="none" stroke="#fff" stroke-width="5" stroke-linejoin="round" opacity=".85"/>`;
       svg += `<path d="${d}" fill="none" stroke="${col}" stroke-width="2.4" stroke-linejoin="round"/>`;
       svg += `<circle cx="${px}" cy="${py}" r="${pulse + 4}" fill="none" stroke="${col}" stroke-width="2" opacity=".5"/>`;
       svg += `<circle cx="${px}" cy="${py}" r="5" fill="${col}" stroke="#fff" stroke-width="2"/>`;
       svg += `<circle cx="${ax}" cy="${ay}" r="3.5" fill="${col}"/>`;
     }
-    overlay.innerHTML = svg;
+    if (svg !== lastSvg) { overlay.innerHTML = svg; lastSvg = svg; }
   }
 
   document.getElementById('btnColor').addEventListener('click', e => { strongColor = !strongColor; e.currentTarget.setAttribute('aria-pressed', strongColor); });
   document.getElementById('btnTags').addEventListener('click', e => { showTags = !showTags; e.currentTarget.setAttribute('aria-pressed', showTags); });
   document.getElementById('btnXray').addEventListener('click', e => { xray = !xray; e.currentTarget.setAttribute('aria-pressed', xray); });
-  document.getElementById('btnPause').addEventListener('click', e => { paused = !paused; e.currentTarget.setAttribute('aria-pressed', paused); e.currentTarget.textContent = paused ? '再生' : '一時停止'; });
-  document.getElementById('btnZoomIn').addEventListener('click', () => zoomAt(1.25, VW / 2, VH / 2));
-  document.getElementById('btnZoomOut').addEventListener('click', () => zoomAt(0.8, VW / 2, VH / 2));
-  document.getElementById('btnFit').addEventListener('click', fit);
-  window.addEventListener('keydown', e => { if (e.key === 'Escape') select(null); });
+  document.getElementById('btnPause').addEventListener('click', e => setPaused(!paused));
+  function setPaused(v) { paused = v; btnPause.textContent = paused ? '再生' : '一時停止'; btnPause.title = paused ? '動きを再開' : '動きを一時停止'; }
+  if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) setPaused(true);
+  document.getElementById('btnZoomIn').addEventListener('click', () => { userMoved = true; zoomAt(1.25, VW / 2, VH / 2); });
+  document.getElementById('btnZoomOut').addEventListener('click', () => { userMoved = true; zoomAt(0.8, VW / 2, VH / 2); });
+  document.getElementById('btnFit').addEventListener('click', () => { userMoved = false; fit(); });
+  window.addEventListener('keydown', e => { if (e.key === 'Escape' && selected) select(null); });
 
   /* ============================================================
    * メインループ
@@ -1250,13 +1331,22 @@
       const x0 = bx * PITCH + 1, y0 = by * PITCH + 1;
       const q = qT(x0 - 0.1, y0 - 0.1, x0 + 4.1, y0 + 4.1, 0);
       if (!strokeOnly) poly(c, q, rgba(col, 0.45));
-      c.save(); c.setLineDash([4, 3]); c.lineDashOffset = -t * 12;
+      c.save(); c.setLineDash([4, 3]); c.lineDashOffset = -simT * 12;
       poly(c, q, null, strokeOnly ? rgba(col, 0.9) : '#fff', strokeOnly ? 1.5 : 2.2);
       c.restore();
       if (!strokeOnly) poly(c, q, null, col, 1);
     });
   }
 
+  const byDepth = (a, b) => a.band - b.band || a.key - b.key;
+  function mergeSorted(a, b) {
+    const out = new Array(a.length + b.length);
+    let i = 0, j = 0, k = 0;
+    while (i < a.length && j < b.length) out[k++] = byDepth(a[i], b[j]) <= 0 ? a[i++] : b[j++];
+    while (i < a.length) out[k++] = a[i++];
+    while (j < b.length) out[k++] = b[j++];
+    return out;
+  }
   let last = performance.now(), simT = 0;
   function frame(now) {
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
@@ -1291,7 +1381,8 @@
     trainCars().forEach(b => dyn.push({ key: b.key, band: 1, tr: b }));
     dyn.push({ key: 48.6 + ship.y, band: ship.y < RAIL_Y ? 0 : 2, ship: true });
     dyn.push({ key: 1e6, band: 1, gates: true });
-    sorted = OBJS.concat(dyn).sort((a, b) => a.band - b.band || a.key - b.key);
+    dyn.sort(byDepth);
+    sorted = mergeSorted(OBJS, dyn);
 
     for (const o of sorted) {
       if (o.cv) {
@@ -1311,7 +1402,7 @@
       ctx.beginPath(); ctx.arc(p[0], p[1], s.r, 0, Math.PI * 2);
       ctx.fillStyle = `rgba(235,235,235,${selected && s.zone !== selected ? a * 0.4 : a})`; ctx.fill();
     }
-    updateOverlay(t);
+    updateOverlay();
     requestAnimationFrame(frame);
   }
 
@@ -1320,13 +1411,21 @@
    * ============================================================ */
   generate();
   OBJS.forEach(bake);
+  OBJS.sort((a, b) => a.band - b.band || a.key - b.key);
   groundNatural = renderGround(false);
   groundStrong = renderGround(true);
   initRoads(); initAgents(); initZoneInfo();
   buildLegend(); buildChecks(); buildTags();
   resize(); fit();
-  window.addEventListener('resize', () => { resize(); fit(); });
+  // アドレスバーの出入りなど高さだけの変化では視点を保つ。幅が変わったか未操作なら全体表示し直す
+  window.addEventListener('resize', () => {
+    const pw = VW, ph = VH;
+    const [cx, cy] = toWorld(pw / 2, ph / 2);
+    resize();
+    if (!userMoved || Math.abs(VW - pw) > 40) { fit(); if (selected) ensureVisible(selected); }
+    else { cam.x += VW / 2 - toScreen(cx, cy)[0]; cam.y += VH / 2 - toScreen(cx, cy)[1]; }
+  });
   // 動作確認用
-  window.__diorama = { select, ZONES, LAYOUT, neighborsOf, cam, fit, pickZone, toScreen, W, REP, ZBLOCKS, SIGN_STATS, setXray(v) { xray = v; }, get selected() { return selected; } };
+  window.__diorama = { get paused() { return paused; }, get cam() { return { ...cam }; }, select, ZONES, LAYOUT, neighborsOf, fit, pickZone, toScreen, W, REP, ZBLOCKS, SIGN_STATS, setXray(v) { xray = v; }, get selected() { return selected; } };
   requestAnimationFrame(frame);
 })();
