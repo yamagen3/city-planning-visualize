@@ -1,0 +1,1311 @@
+'use strict';
+(() => {
+  /* ============================================================
+   * 定数・街区レイアウト
+   * ============================================================ */
+  const HW = 16, HH = 8;          // タイル半幅・半高（px）
+  const FH = 5;                   // 1階あたりの高さ（px）
+  const PITCH = 5;                // 街区4タイル＋道路1タイル
+  // 行＝北→南、列＝西→東。西は田園と低層住宅、中央に駅と商業、東は港と工業。
+  const LAYOUT = [
+    'HHBCEIKLM',
+    'HABCFJKLM',
+    'AABDGJJKL',
+    'AACDGJIKL',
+    'ABCEFIEKM',
+    'ABCEEFEKM'
+  ];
+  const ROWS = LAYOUT.length, COLS = LAYOUT[0].length;
+  const LAND_W = COLS * PITCH + 1;     // 46
+  const SEA_W = 7;
+  const MW = LAND_W + SEA_W;           // 53
+  const MH = ROWS * PITCH + 1;         // 31
+  const RAIL_Y = 15;                   // 鉄道が走る行
+  const SLAB = 22;                     // ジオラマ台座の厚み
+  const SS = 2;                        // スプライトの解像度倍率
+
+  /* ============================================================
+   * ユーティリティ
+   * ============================================================ */
+  function rng(seed) {
+    let a = seed >>> 0;
+    return () => {
+      a |= 0; a = a + 0x6D2B79F5 | 0;
+      let t = Math.imul(a ^ a >>> 15, 1 | a);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+  }
+  const pick = (R, arr) => arr[Math.floor(R() * arr.length)];
+  function parse(c) {
+    if (c[0] === '#') return [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)];
+    return c.match(/[\d.]+/g).slice(0, 3).map(Number);
+  }
+  const rgb = a => `rgb(${a[0] | 0},${a[1] | 0},${a[2] | 0})`;
+  const mix = (a, b, t) => { const A = parse(a), B = parse(b); return rgb([0, 1, 2].map(i => A[i] + (B[i] - A[i]) * t)); };
+  const shade = (c, f) => rgb(parse(c).map(v => Math.max(0, Math.min(255, v * f))));
+  const rgba = (c, al) => { const A = parse(c); return `rgba(${A[0]},${A[1]},${A[2]},${al})`; };
+
+  const W = (x, y, z = 0) => [(x - y) * HW, (x + y) * HH - z];
+
+  function poly(c, pts, fill, stroke, lw) {
+    c.beginPath(); c.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) c.lineTo(pts[i][0], pts[i][1]);
+    c.closePath();
+    if (fill) { c.fillStyle = fill; c.fill(); }
+    if (stroke) { c.strokeStyle = stroke; c.lineWidth = lw || 0.5; c.stroke(); }
+  }
+  const qR = (x, y0, y1, z0, z1) => [W(x, y0, z0), W(x, y1, z0), W(x, y1, z1), W(x, y0, z1)];   // 東向きの面
+  const qL = (y, x0, x1, z0, z1) => [W(x0, y, z0), W(x1, y, z0), W(x1, y, z1), W(x0, y, z1)];   // 南向きの面
+  const qT = (x0, y0, x1, y1, z) => [W(x0, y0, z), W(x1, y0, z), W(x1, y1, z), W(x0, y1, z)];
+  function line(c, a, b, col, lw) { c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.strokeStyle = col; c.lineWidth = lw; c.stroke(); }
+
+  function prism(c, x, y, w, d, z, h, top, left, right, edge) {
+    poly(c, qR(x + w, y, y + d, z, z + h), right, edge);
+    poly(c, qL(y + d, x, x + w, z, z + h), left, edge);
+    poly(c, qT(x, y, x + w, y + d, z + h), top, edge);
+  }
+  function box(c, b, z, h, wall, roof) {
+    prism(c, b.x, b.y, b.w, b.d, z, h, roof || shade(wall, 1.06), wall, shade(wall, 0.78), 'rgba(0,0,0,.18)');
+  }
+  // 窓
+  function windows(c, b, z0, floors, o = {}) {
+    const col = o.color || '#6f87a0', per = o.per || 2, fh = o.fh || FH, hv = o.hv || 0.5;
+    for (let f = o.from || 0; f < floors; f++) {
+      const za = z0 + f * fh + fh * 0.28, zb = za + fh * hv;
+      const nL = Math.max(1, Math.round(b.w * per));
+      for (let i = 0; i < nL; i++) {
+        const s = b.w / nL, xa = b.x + i * s + s * 0.22, xb = b.x + (i + 1) * s - s * 0.22;
+        poly(c, qL(b.y + b.d, xa, xb, za, zb), (o.lit && ((i * 7 + f * 3) % 5 === 0)) ? o.lit : col);
+      }
+      const nR = Math.max(1, Math.round(b.d * per));
+      for (let i = 0; i < nR; i++) {
+        const s = b.d / nR, ya = b.y + i * s + s * 0.22, yb = b.y + (i + 1) * s - s * 0.22;
+        poly(c, qR(b.x + b.w, ya, yb, za, zb), shade(col, 0.8));
+      }
+    }
+  }
+  function bandWin(c, b, z0, floors, col) {
+    for (let f = 0; f < floors; f++) {
+      const za = z0 + f * FH + 1.3, zb = za + 2.4;
+      poly(c, qL(b.y + b.d, b.x + 0.06, b.x + b.w - 0.06, za, zb), col);
+      poly(c, qR(b.x + b.w, b.y + 0.06, b.y + b.d - 0.06, za, zb), shade(col, 0.8));
+    }
+  }
+  function glassFaces(c, b, z0, h, col) {
+    const gL = c.createLinearGradient(...W(b.x, b.y + b.d, z0 + h), ...W(b.x + b.w, b.y + b.d, z0));
+    gL.addColorStop(0, shade(col, 1.25)); gL.addColorStop(1, shade(col, 0.9));
+    poly(c, qL(b.y + b.d, b.x, b.x + b.w, z0, z0 + h), gL);
+    const gR = c.createLinearGradient(...W(b.x + b.w, b.y, z0 + h), ...W(b.x + b.w, b.y + b.d, z0));
+    gR.addColorStop(0, shade(col, 0.95)); gR.addColorStop(1, shade(col, 0.62));
+    poly(c, qR(b.x + b.w, b.y, b.y + b.d, z0, z0 + h), gR);
+    for (let z = z0 + FH; z < z0 + h - 0.5; z += FH) {
+      line(c, W(b.x, b.y + b.d, z), W(b.x + b.w, b.y + b.d, z), 'rgba(255,255,255,.35)', 0.4);
+      line(c, W(b.x + b.w, b.y, z), W(b.x + b.w, b.y + b.d, z), 'rgba(255,255,255,.25)', 0.4);
+    }
+    for (let i = 1; i < b.w * 3; i++) line(c, W(b.x + i / 3, b.y + b.d, z0), W(b.x + i / 3, b.y + b.d, z0 + h), 'rgba(0,0,0,.08)', 0.3);
+  }
+  // 切妻屋根（axis: 'x' なら棟が東西方向）
+  function gable(c, b, z, rh, col, axis) {
+    const { x, y, w, d } = b;
+    if (axis === 'x') {
+      const ym = y + d / 2;
+      poly(c, [W(x, y, z), W(x + w, y, z), W(x + w, ym, z + rh), W(x, ym, z + rh)], shade(col, 0.85), 'rgba(0,0,0,.2)');
+      poly(c, [W(x, y + d, z), W(x + w, y + d, z), W(x + w, ym, z + rh), W(x, ym, z + rh)], col, 'rgba(0,0,0,.2)');
+      poly(c, [W(x + w, y, z), W(x + w, y + d, z), W(x + w, ym, z + rh)], c._wallR || '#ccc', 'rgba(0,0,0,.2)');
+    } else {
+      const xm = x + w / 2;
+      poly(c, [W(x, y, z), W(x, y + d, z), W(xm, y + d, z + rh), W(xm, y, z + rh)], shade(col, 0.9), 'rgba(0,0,0,.2)');
+      poly(c, [W(x, y + d, z), W(x + w, y + d, z), W(xm, y + d, z + rh)], c._wallL || '#ddd', 'rgba(0,0,0,.2)');
+      poly(c, [W(x + w, y, z), W(x + w, y + d, z), W(xm, y + d, z + rh), W(xm, y, z + rh)], shade(col, 0.75), 'rgba(0,0,0,.2)');
+    }
+  }
+  function hipRoof(c, b, z, rh, col) {
+    const { x, y, w, d } = b, i = Math.min(w, d) / 2;
+    const r0 = W(x + i, y + d / 2, z + rh), r1 = W(x + w - i, y + d / 2, z + rh);
+    poly(c, [W(x, y, z), W(x + w, y, z), r1, r0], shade(col, 0.85), 'rgba(0,0,0,.2)');
+    poly(c, [W(x, y, z), W(x, y + d, z), r0], shade(col, 0.9), 'rgba(0,0,0,.2)');
+    poly(c, [W(x, y + d, z), W(x + w, y + d, z), r1, r0], col, 'rgba(0,0,0,.2)');
+    poly(c, [W(x + w, y, z), W(x + w, y + d, z), r1], shade(col, 0.72), 'rgba(0,0,0,.2)');
+  }
+  function sawRoof(c, b, z, col) {
+    const n = Math.max(2, Math.round(b.w * 2.2)), s = b.w / n, th = 4;
+    for (let i = 0; i < n; i++) {
+      const x0 = b.x + i * s, x1 = x0 + s;
+      poly(c, [W(x0, b.y, z), W(x0, b.y + b.d, z), W(x1, b.y + b.d, z + th), W(x1, b.y, z + th)], shade(col, 1.0), 'rgba(0,0,0,.15)');
+      poly(c, [W(x1, b.y, z), W(x1, b.y + b.d, z), W(x1, b.y + b.d, z + th), W(x1, b.y, z + th)], '#a9c7dd', 'rgba(0,0,0,.15)');
+      poly(c, [W(x0, b.y + b.d, z), W(x1, b.y + b.d, z), W(x1, b.y + b.d, z + th)], shade(col, 0.9));
+    }
+  }
+  function signText(c, b, z, text, bg, fg, face = 'L') {
+    // 南向き面に看板
+    const p = face === 'L' ? W(b.x + b.w / 2, b.y + b.d, z) : W(b.x + b.w, b.y + b.d / 2, z);
+    c.save();
+    c.translate(p[0], p[1]);
+    c.transform(1, face === 'L' ? 0.5 : -0.5, 0, 1, 0, 0);
+    c.font = 'bold 5px "Noto Sans JP", "Hiragino Sans", sans-serif';
+    const tw = c.measureText(text).width + 4;
+    c.fillStyle = bg; c.fillRect(-tw / 2, -4, tw, 6.5);
+    c.fillStyle = fg; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(text, 0, -0.6);
+    c.restore();
+  }
+
+  /* ============================================================
+   * タイル
+   * ============================================================ */
+  function tileAt(x, y) {
+    if (x < 0 || y < 0 || x >= MW || y >= MH) return null;
+    if (x >= LAND_W) return (x <= LAND_W + 1 && y >= 6 && y <= 11) ? 'quay' : 'sea';
+    if (y === RAIL_Y) return x % PITCH === 0 ? 'cross' : 'rail';
+    if (x % PITCH === 0 || y % PITCH === 0) return 'road';
+    return 'lot';
+  }
+  const blockOf = (x, y) => [Math.floor(x / PITCH), Math.floor(y / PITCH)];
+  const zoneAtTile = (x, y) => {
+    if (tileAt(x, y) !== 'lot') return null;
+    const [bx, by] = blockOf(x, y);
+    return LAYOUT[by][bx];
+  };
+
+  /* ============================================================
+   * 建物の生成
+   * ============================================================ */
+  const OBJS = [];
+  const SURF = {};            // 'x,y' → 地表の種類
+  const PARKED = [];          // 駐車場の車
+  const EMITTERS = [];        // 煙突
+  let curZone = null;
+
+  const setSurf = (x, y, s) => { SURF[x + ',' + y] = s; };
+  function addObj(o) { o.zone = curZone; OBJS.push(o); return o; }
+
+  const WALLS_HOUSE = ['#f4efe6', '#ebe1d1', '#f7f3ec', '#e0d6c6', '#efe5d6', '#d9dfe3', '#f3e6dc'];
+  const ROOFS_HOUSE = ['#7a4b3a', '#4f5d75', '#8a8f98', '#6b4f3f', '#3f6e8c', '#9c5a3c', '#5c6b52'];
+  const WALLS_APT = ['#eceae4', '#e3ddd2', '#d9dde2', '#ece4d8', '#dcd6cc', '#e8ebe7'];
+
+  function house(x, y, R, floors) {
+    const w = 1.05 + R() * 0.3, d = 1.0 + R() * 0.25;
+    const fl = floors || (R() < 0.8 ? 2 : 1);
+    const wall = pick(R, WALLS_HOUSE), roof = pick(R, ROOFS_HOUSE), axis = R() < 0.5 ? 'x' : 'y';
+    addObj({
+      x, y, w, d, ht: fl * FH + 7, kind: 'house',
+      draw(c) {
+        box(c, this, 0, fl * FH, wall);
+        windows(c, this, 0, fl, { per: 1, color: '#7b8fa3', hv: 0.45 });
+        // 玄関
+        poly(c, qL(y + d, x + w * 0.62, x + w * 0.8, 0, 3.4), '#7a5a43');
+        c._wallR = shade(wall, 0.78); c._wallL = wall;
+        gable(c, this, fl * FH, 6, roof, axis);
+      }
+    });
+  }
+  function apartment(x, y, w, d, floors, R, o = {}) {
+    const wall = o.wall || pick(R, WALLS_APT);
+    return addObj({
+      x, y, w, d, ht: floors * FH + 4, kind: 'apt',
+      draw(c) {
+        box(c, this, 0, floors * FH, wall, shade(wall, 0.95));
+        windows(c, this, 0, floors, { per: o.per || 2.2, color: o.win || '#6b839c', lit: '#f6e7a9' });
+        // バルコニーの帯
+        if (o.balcony !== false) for (let f = 1; f < floors; f++) line(c, W(x, y + d, f * FH), W(x + w, y + d, f * FH), 'rgba(255,255,255,.7)', 0.6);
+        // パラペットと屋上設備
+        prism(c, x + w * 0.6, y + d * 0.2, Math.min(0.5, w * 0.3), Math.min(0.4, d * 0.5), floors * FH, 3, '#c9cdd2', '#b6bbc1', '#9aa0a7');
+        if (o.sign) signText(c, this, floors * FH - 2, o.sign, o.signBg || '#c0392b', '#fff');
+        if (o.cross) { // 病院の赤十字
+          const cx = x + w / 2, cy = y + d / 2, zt = floors * FH + 0.1;
+          poly(c, qT(cx - 0.45, cy - 0.12, cx + 0.45, cy + 0.12, zt), '#d63031');
+          poly(c, qT(cx - 0.12, cy - 0.45, cx + 0.12, cy + 0.45, zt), '#d63031');
+        }
+      }
+    });
+  }
+  function tower(x, y, w, d, floors, R, o = {}) {
+    const col = o.glass || pick(R, ['#7fa7c9', '#8db6c7', '#6f94b8', '#9fb3c4', '#7aa0b0']);
+    const top = floors * FH;
+    return addObj({
+      x, y, w, d, ht: top + 10, kind: 'tower',
+      draw(c) {
+        if (o.style === 'band') {
+          const wall = o.wall || '#e6e3dd';
+          box(c, this, 0, top, wall);
+          bandWin(c, this, 0, floors, shade(col, 0.85));
+        } else {
+          glassFaces(c, this, 0, top, col);
+          poly(c, qT(x, y, x + w, y + d, top), '#c7ccd2', 'rgba(0,0,0,.2)');
+        }
+        // ロビー
+        poly(c, qL(y + d, x, x + w, 0, FH * 1.2), 'rgba(40,50,60,.35)');
+        // 屋上
+        prism(c, x + w * 0.25, y + d * 0.25, w * 0.5, d * 0.5, top, 4, '#d3d7dc', '#babfc5', '#9ea4ab');
+        if (o.heli) {
+          const cx = x + w / 2, cy = y + d / 2;
+          poly(c, qT(cx - 0.35, cy - 0.35, cx + 0.35, cy + 0.35, top + 4.05), '#5d6670');
+          c.save(); const p = W(cx, cy, top + 4.05); c.translate(p[0], p[1]); c.scale(1, 0.5); c.rotate(Math.PI / 4);
+          c.fillStyle = '#fff'; c.font = 'bold 7px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('H', 0, 0); c.restore();
+        }
+        if (o.sign) signText(c, this, top - 3, o.sign, o.signBg || '#1f2733', '#fff');
+        if (o.antenna) line(c, W(x + w / 2, y + d / 2, top + 4), W(x + w / 2, y + d / 2, top + 16), '#888', 0.8);
+      }
+    });
+  }
+  function shop(x, y, w, d, floors, R, o = {}) {
+    const wall = o.wall || pick(R, ['#f1e3cf', '#e8d6c3', '#f3ede2', '#e3d2bf', '#ddd8cf']);
+    const aw = o.awning || pick(R, ['#d64545', '#2d8a5e', '#e08a2e', '#3a6db5', '#8b4fb3', '#c9a227']);
+    return addObj({
+      x, y, w, d, ht: floors * FH + 4, kind: 'shop',
+      draw(c) {
+        box(c, this, 0, floors * FH, wall);
+        windows(c, this, FH, floors - 1, { per: 1.5, color: '#7d90a3' });
+        // 1階：ショーウィンドウ＋日除け
+        poly(c, qL(y + d, x + 0.08, x + w - 0.08, 0.3, FH - 1.4), '#cfe3ef');
+        poly(c, qR(x + w, y + 0.08, y + d - 0.08, 0.3, FH - 1.4), '#a8c1d1');
+        poly(c, [W(x, y + d, FH), W(x + w, y + d, FH), W(x + w, y + d + 0.22, FH - 1.6), W(x, y + d + 0.22, FH - 1.6)], aw, 'rgba(0,0,0,.2)');
+        poly(c, [W(x + w, y, FH), W(x + w, y + d, FH), W(x + w + 0.22, y + d, FH - 1.6), W(x + w + 0.22, y, FH - 1.6)], shade(aw, 0.8), 'rgba(0,0,0,.2)');
+        if (o.band) {
+          poly(c, qL(y + d, x, x + w, floors * FH - 2.2, floors * FH - 0.4), o.band);
+          poly(c, qR(x + w, y, y + d, floors * FH - 2.2, floors * FH - 0.4), shade(o.band, 0.8));
+        }
+        if (o.sign) signText(c, this, floors * FH + 0.5, o.sign, o.signBg || aw, '#fff');
+      }
+    });
+  }
+  function factory(x, y, w, d, h, R, o = {}) {
+    const wall = o.wall || pick(R, ['#d7d3c8', '#cfd6d9', '#d9d0c0', '#c7cdd1']);
+    return addObj({
+      x, y, w, d, ht: h + 8, kind: 'factory',
+      draw(c) {
+        box(c, this, 0, h, wall, shade(wall, 0.9));
+        // 波板
+        for (let i = 1; i < w * 6; i++) line(c, W(x + i / 6, y + d, 0), W(x + i / 6, y + d, h), 'rgba(0,0,0,.07)', 0.4);
+        for (let i = 1; i < d * 6; i++) line(c, W(x + w, y + i / 6, 0), W(x + w, y + i / 6, h), 'rgba(0,0,0,.08)', 0.4);
+        // シャッター
+        poly(c, qL(y + d, x + w * 0.15, x + w * 0.15 + Math.min(0.7, w * 0.3), 0, Math.min(h * 0.6, 7)), '#9aa3ab');
+        bandWin(c, { x, y, w, d }, h - FH - 0.5, 1, '#9db6c8');
+        if (o.saw) sawRoof(c, this, h, shade(wall, 0.95));
+        if (o.sign) signText(c, this, h - 1, o.sign, o.signBg || '#2c5282', '#fff');
+      }
+    });
+  }
+  function warehouse(x, y, w, d, h, R, o = {}) {
+    const wall = o.wall || pick(R, ['#cfd3d6', '#d8cfc0', '#c4cbd0', '#bfc8c0']);
+    const roof = o.roof || pick(R, ['#6f8196', '#7d8f7a', '#8a7a6a', '#5e7a8c']);
+    return addObj({
+      x, y, w, d, ht: h + 5, kind: 'warehouse',
+      draw(c) {
+        box(c, this, 0, h, wall);
+        for (let i = 0; i < Math.floor(w); i++) poly(c, qL(y + d, x + i + 0.2, x + i + 0.8, 0, h * 0.62), '#8f989f', 'rgba(0,0,0,.2)');
+        c._wallR = shade(wall, 0.78); c._wallL = wall;
+        gable(c, this, h, 3.5, roof, 'x');
+      }
+    });
+  }
+  function tank(cx, cy, r, h, col) {
+    return addObj({
+      x: cx - r, y: cy - r, w: 2 * r, d: 2 * r, ht: h + 4, kind: 'tank', pad: 6,
+      draw(c) {
+        const rx = r * HW * Math.SQRT2, ry = r * HH * Math.SQRT2, p0 = W(cx, cy, 0), p1 = W(cx, cy, h);
+        const g = c.createLinearGradient(p0[0] - rx, 0, p0[0] + rx, 0);
+        g.addColorStop(0, shade(col, 1.1)); g.addColorStop(0.45, shade(col, 1.0)); g.addColorStop(1, shade(col, 0.62));
+        c.beginPath(); c.ellipse(p0[0], p0[1], rx, ry, 0, 0, Math.PI); c.lineTo(p1[0] - rx, p1[1]); c.ellipse(p1[0], p1[1], rx, ry, 0, Math.PI, 0, true); c.closePath();
+        c.fillStyle = g; c.fill(); c.strokeStyle = 'rgba(0,0,0,.2)'; c.lineWidth = 0.5; c.stroke();
+        c.beginPath(); c.ellipse(p1[0], p1[1], rx, ry, 0, 0, Math.PI * 2); c.fillStyle = shade(col, 1.12); c.fill(); c.stroke();
+        c.beginPath(); c.ellipse(p1[0], p1[1], rx * 0.6, ry * 0.6, 0, 0, Math.PI * 2); c.strokeStyle = 'rgba(0,0,0,.12)'; c.stroke();
+        // 階段
+        c.beginPath(); c.moveTo(p0[0] - rx * 0.3, p0[1] + ry * 0.95); c.lineTo(p1[0] + rx * 0.5, p1[1] + ry * 0.85);
+        c.strokeStyle = 'rgba(0,0,0,.35)'; c.lineWidth = 0.6; c.stroke();
+      }
+    });
+  }
+  function chimney(x, y, h, o = {}) {
+    const ob = addObj({
+      x, y, w: 0.3, d: 0.3, ht: h + 2, kind: 'chimney',
+      draw(c) {
+        const bands = 6;
+        for (let i = 0; i < bands; i++) {
+          const z0 = h * i / bands, col = (i % 2 === 0 || o.plain) ? '#d9d4cc' : '#d24b3e';
+          prism(c, x, y, 0.3, 0.3, z0, h / bands, '#555', col, shade(col, 0.78));
+        }
+        poly(c, qT(x, y, x + 0.3, y + 0.3, h), '#333');
+      }
+    });
+    EMITTERS.push({ x: x + 0.15, y: y + 0.15, z: h, t: Math.random(), rate: o.rate || 0.35, zone: curZone });
+    return ob;
+  }
+  function tree(x, y, R, s = 1, col) {
+    const c1 = col || pick(R, ['#4d9a4a', '#5aa64f', '#3f8a46', '#6aae55', '#4b9161']);
+    const r = (3.2 + R() * 1.6) * s, th = 3 + R() * 2;
+    addObj({
+      x: x - 0.15, y: y - 0.15, w: 0.3, d: 0.3, ht: th + r * 2 + 2, kind: 'tree', pad: r + 2,
+      draw(c) {
+        const p = W(x, y, 0);
+        line(c, p, [p[0], p[1] - th], '#6b4e34', 1.2);
+        c.beginPath(); c.arc(p[0], p[1] - th - r * 0.8, r, 0, Math.PI * 2); c.fillStyle = shade(c1, 0.85); c.fill();
+        c.beginPath(); c.arc(p[0] - r * 0.25, p[1] - th - r * 1.05, r * 0.7, 0, Math.PI * 2); c.fillStyle = c1; c.fill();
+        c.beginPath(); c.arc(p[0] - r * 0.4, p[1] - th - r * 1.25, r * 0.3, 0, Math.PI * 2); c.fillStyle = 'rgba(255,255,255,.18)'; c.fill();
+      }
+    });
+  }
+  function greenhouse(x, y, w, d) {
+    addObj({
+      x, y, w, d, ht: 8, kind: 'greenhouse',
+      draw(c) {
+        prism(c, x, y, w, d, 0, 3, 'rgba(240,248,250,.9)', 'rgba(225,238,242,.92)', 'rgba(200,218,226,.92)', 'rgba(120,140,150,.4)');
+        c._wallR = 'rgba(205,222,230,.95)'; c._wallL = 'rgba(230,240,244,.95)';
+        gable(c, this, 3, 3, 'rgba(236,246,250,.95)', 'x');
+      }
+    });
+  }
+  function playground(x, y) {
+    addObj({
+      x, y, w: 0.8, d: 0.6, ht: 8, kind: 'play',
+      draw(c) {
+        prism(c, x, y, 0.15, 0.15, 0, 6, '#e74c3c', '#e74c3c', '#b03a2e');
+        prism(c, x + 0.65, y, 0.15, 0.15, 0, 6, '#e74c3c', '#e74c3c', '#b03a2e');
+        prism(c, x, y, 0.8, 0.15, 6, 0.8, '#f1c40f', '#f1c40f', '#c29d0b');
+        poly(c, [W(x + 0.2, y + 0.3, 3), W(x + 0.6, y + 0.3, 3), W(x + 0.6, y + 0.6, 0), W(x + 0.2, y + 0.6, 0)], '#3498db');
+      }
+    });
+  }
+
+  /* ---------- 地域ごとの街区生成 ---------- */
+  const fillSurf = (ox, oy, s, x0 = 0, y0 = 0, x1 = 3, y1 = 3) => { for (let i = x0; i <= x1; i++) for (let j = y0; j <= y1; j++) setSurf(ox + i, oy + j, s); };
+  function parking(ox, oy, tiles, R) {
+    tiles.forEach(([i, j]) => {
+      setSurf(ox + i, oy + j, 'parking');
+      for (let k = 0; k < 3; k++) if (R() < 0.7) PARKED.push({ x: ox + i + 0.12 + k * 0.3, y: oy + j + 0.3, col: pick(R, CAR_COLORS) });
+    });
+  }
+
+  const GEN = {
+    A(ox, oy, R, key) {
+      fillSurf(ox, oy, 'grass');
+      if (key === '3,1') { // 小学校
+        fillSurf(ox, oy, 'yard', 0, 2, 3, 3);
+        apartment(ox + 0.15, oy + 0.25, 3.7, 1.25, 3, R, { wall: '#f2efe8', sign: '小学校', signBg: '#2b6cb0' });
+        warehouse(ox + 2.5, oy + 1.65, 1.3, 0.7, 6, R, { wall: '#e8e1d0', roof: '#5b7a99' });
+        for (let i = 0; i < 4; i++) tree(ox + 0.3 + i * 1.1, oy + 3.85, R, 0.8);
+        return;
+      }
+      if (key === '5,0') { // 街区公園
+        fillSurf(ox, oy, 'park', 0, 2, 3, 3);
+        house(ox + 0.4, oy + 0.35, R); house(ox + 2.4, oy + 0.3, R);
+        tree(ox + 1.8, oy + 1.5, R); playground(ox + 1.2, oy + 2.6);
+        for (let i = 0; i < 6; i++) tree(ox + 0.3 + R() * 3.4, oy + 2.2 + R() * 1.6, R, 0.9);
+        return;
+      }
+      for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) {
+        const lx = ox + i * 2, ly = oy + j * 2;
+        house(lx + 0.3 + R() * 0.3, ly + 0.25 + R() * 0.3, R);
+        if (R() < 0.85) tree(lx + 1.65 + R() * 0.2, ly + 1.65 + R() * 0.2, R, 0.75);
+      }
+    },
+    B(ox, oy, R, key) {
+      fillSurf(ox, oy, 'grass');
+      const special = Math.floor(R() * 4);
+      for (let k = 0; k < 4; k++) {
+        const i = k % 2, j = k >> 1, lx = ox + i * 2, ly = oy + j * 2;
+        if (k === special && key !== '4,1') {
+          setSurf(lx + 1, ly + 1, 'pave'); setSurf(lx, ly + 1, 'pave');
+          shop(lx + 0.25, ly + 0.35, 1.4, 1.1, 1, R, { band: pick(R, ['#2f9e6a', '#2b6cb0', '#e67e22']), sign: 'コンビニ', awning: '#ffffff' });
+        } else if (k === (special + 2) % 4) {
+          apartment(lx + 0.2, ly + 0.3, 1.6, 1.1, 2, R, { per: 2, wall: '#efe8dc', balcony: true });
+        } else {
+          house(lx + 0.3 + R() * 0.3, ly + 0.3 + R() * 0.3, R);
+          tree(lx + 1.7, ly + 1.7, R, 0.7);
+        }
+      }
+    },
+    H(ox, oy, R, key) {
+      for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) setSurf(ox + i, oy + j, ((i >> 1) + (j >> 1) + (key === '0,1' ? 1 : 0)) % 2 ? 'field' : 'paddy');
+      const corner = key === '1,0' ? [2, 2] : key === '0,1' ? [0, 2] : [2, 0];
+      fillSurf(ox, oy, 'grass', corner[0], corner[1], corner[0] + 1, corner[1] + 1);
+      const fx = ox + corner[0], fy = oy + corner[1];
+      if (key === '1,0') { // 農産物直売所
+        setSurf(fx, fy + 1, 'pave'); setSurf(fx + 1, fy + 1, 'pave');
+        shop(fx + 0.25, fy + 0.25, 1.4, 0.9, 1, R, { wall: '#c89f6b', awning: '#5a8f3c', sign: '直売所', signBg: '#5a8f3c' });
+        PARKED.push({ x: fx + 0.4, y: fy + 1.45, col: '#e8e8e8' }, { x: fx + 1.1, y: fy + 1.45, col: '#c0392b' });
+      } else {
+        const b = { x: fx + 0.2, y: fy + 0.25, w: 1.5, d: 1.2 };
+        addObj({
+          ...b, ht: 22, kind: 'farmhouse',
+          draw(c) { box(c, this, 0, 2 * FH, '#efe6d2'); windows(c, this, 0, 2, { per: 1 }); hipRoof(c, this, 2 * FH, 7, '#3e4a5c'); }
+        });
+        tree(fx + 1.8, fy + 1.7, R, 0.9);
+      }
+      // ビニールハウス
+      const gx = corner[0] === 0 ? ox + 2.1 : ox + 0.1;
+      greenhouse(gx, oy + (corner[1] === 0 ? 2.3 : 0.3), 1.7, 0.6);
+      greenhouse(gx, oy + (corner[1] === 0 ? 3.1 : 1.1), 1.7, 0.6);
+    },
+    C(ox, oy, R, key) {
+      fillSurf(ox, oy, 'grass');
+      if (key === '3,2') { // 病院
+        parking(ox, oy, [[0, 3], [1, 3], [2, 3], [3, 3]], R);
+        apartment(ox + 0.2, oy + 0.2, 3.5, 2.2, 6, R, { wall: '#f5f6f7', cross: true, sign: '病院', signBg: '#2f855a', win: '#7fa0b8' });
+        return;
+      }
+      apartment(ox + 0.2, oy + 0.25, 3.5, 1.0, 4 + Math.floor(R() * 2), R);
+      apartment(ox + 0.2, oy + 2.3, 3.5, 1.0, 4 + Math.floor(R() * 2), R);
+      for (let i = 0; i < 4; i++) tree(ox + 0.4 + i * 1.0, oy + 1.75, R, 0.7);
+    },
+    D(ox, oy, R, key) {
+      fillSurf(ox, oy, 'grass');
+      if (key === '2,3') { // スーパー
+        parking(ox, oy, [[0, 2], [1, 2], [2, 2]], R);
+        shop(ox + 0.2, oy + 0.2, 3.5, 1.6, 2, R, { wall: '#f1ece2', awning: '#e67e22', sign: 'スーパー', signBg: '#e67e22' });
+        apartment(ox + 0.2, oy + 3.0, 2.6, 0.85, 7, R);
+        tree(ox + 3.5, oy + 2.6, R, 0.8);
+        return;
+      }
+      apartment(ox + 0.2, oy + 0.2, 2.0, 2.0, 7 + Math.floor(R() * 2), R);
+      apartment(ox + 2.5, oy + 0.3, 1.3, 1.3, 3, R, { wall: '#dfe4e8', sign: '事務所', signBg: '#4a5568' });
+      house(ox + 2.6, oy + 2.4, R);
+      apartment(ox + 0.2, oy + 2.7, 1.8, 1.0, 5, R);
+      tree(ox + 3.6, oy + 1.9, R, 0.7);
+    },
+    E(ox, oy, R, key) {
+      fillSurf(ox, oy, 'grass');
+      const v = (key.charCodeAt(0) + key.charCodeAt(2)) % 3;
+      if (v === 0) {
+        apartment(ox + 0.2, oy + 0.2, 1.8, 1.6, 8, R);
+        tower(ox + 2.4, oy + 0.3, 1.3, 1.3, 7, R, { style: 'band', wall: '#efe2d0', sign: 'ホテル', signBg: '#6b46c1' });
+        house(ox + 0.3, oy + 2.5, R); house(ox + 2.4, oy + 2.4, R);
+      } else if (v === 1) {
+        shop(ox + 0.2, oy + 0.3, 1.6, 1.2, 3, R, { sign: '店舗' });
+        apartment(ox + 2.2, oy + 0.2, 1.6, 1.8, 6, R);
+        apartment(ox + 0.2, oy + 2.4, 1.8, 1.2, 5, R);
+        house(ox + 2.5, oy + 2.5, R);
+      } else {
+        apartment(ox + 0.2, oy + 0.2, 3.5, 1.1, 6, R);
+        house(ox + 0.3, oy + 2.4, R); house(ox + 1.8, oy + 2.5, R);
+        tree(ox + 3.5, oy + 3.4, R, 0.8);
+      }
+    },
+    F(ox, oy, R) {
+      fillSurf(ox, oy, 'pave');
+      apartment(ox + 0.2, oy + 0.2, 1.8, 1.8, 10, R);
+      shop(ox + 2.2, oy + 0.3, 1.7, 1.4, 2, R, { wall: '#3b2f5c', band: '#ff4fa3', awning: '#ffd23f', sign: 'パチンコ', signBg: '#d6336c' });
+      shop(ox + 0.3, oy + 2.5, 1.3, 1.2, 4, R, { band: '#38b2ac', sign: 'カラオケ', signBg: '#319795' });
+      tower(ox + 2.2, oy + 2.2, 1.6, 1.6, 8, R, { style: 'band', wall: '#dcdfe3' });
+    },
+    G(ox, oy, R) {
+      fillSurf(ox, oy, 'pave');
+      // 幹線道路（東側）沿いにディーラーと整備工場
+      apartment(ox + 0.2, oy + 0.2, 1.6, 1.8, 10, R);
+      addObj({
+        x: ox + 2.0, y: oy + 0.4, w: 1.8, d: 1.3, ht: 14, kind: 'dealer',
+        draw(c) {
+          glassFaces(c, this, 0, 8, '#a8d4ea');
+          poly(c, qT(this.x, this.y, this.x + this.w, this.y + this.d, 8), '#e9ecef', 'rgba(0,0,0,.2)');
+          signText(c, this, 7, '自動車販売', '#c53030', '#fff');
+        }
+      });
+      setSurf(ox + 2, oy + 2, 'parking'); setSurf(ox + 3, oy + 2, 'parking');
+      for (let i = 0; i < 4; i++) PARKED.push({ x: ox + 2.15 + i * 0.45, y: oy + 2.35, col: pick(R, ['#c0392b', '#ecf0f1', '#2c3e50', '#2980b9']) });
+      factory(ox + 0.3, oy + 2.5, 1.5, 1.2, 8, R, { sign: '整備工場', signBg: '#2d3748' });
+      warehouse(ox + 2.1, oy + 2.9, 1.7, 0.9, 8, R);
+    },
+    I(ox, oy, R) {
+      fillSurf(ox, oy, 'pave');
+      // 商店街：外周に3階建ての店舗、中央に複合ビル
+      for (let i = 0; i < 4; i++) shop(ox + i * 0.98 + 0.06, oy + 0.08, 0.86, 0.86, 3, R);
+      for (let i = 0; i < 4; i++) if (i !== 1) shop(ox + i * 0.98 + 0.06, oy + 3.0, 0.86, 0.86, 2 + Math.floor(R() * 2), R);
+      shop(ox + 0.06, oy + 1.15, 0.86, 0.86, 3, R); shop(ox + 0.06, oy + 2.05, 0.86, 0.86, 2, R);
+      apartment(ox + 1.2, oy + 1.2, 2.6, 1.5, 6, R, { sign: '商店街', signBg: '#d53f8c' });
+    },
+    J(ox, oy, R, key) {
+      fillSurf(ox, oy, 'pave');
+      if (key === '3,5') { // 駅ビルと駅前広場
+        fillSurf(ox, oy, 'plaza', 0, 2, 3, 3);
+        tower(ox + 0.15, oy + 0.1, 3.7, 1.5, 5, R, { style: 'band', wall: '#eae6de', glass: '#7f9fb8', sign: '駅', signBg: '#2b6cb0' });
+        tower(ox + 2.6, oy + 2.4, 1.2, 1.3, 14, R, { glass: '#8ab0c8' });
+        for (let i = 0; i < 3; i++) tree(ox + 0.5 + i * 0.7, oy + 3.6, R, 0.75);
+        return;
+      }
+      if (key === '2,5') { // 百貨店
+        tower(ox + 0.15, oy + 0.2, 2.4, 3.5, 9, R, { style: 'band', wall: '#efe7d8', glass: '#a58c6f', sign: '百貨店', signBg: '#8b1e3f' });
+        tower(ox + 2.75, oy + 0.3, 1.1, 1.4, 22, R, { glass: '#86a9c6', antenna: true });
+        tower(ox + 2.75, oy + 2.2, 1.1, 1.5, 12, R, { style: 'band', wall: '#d8dde2' });
+        return;
+      }
+      if (key === '2,6') {
+        tower(ox + 0.2, oy + 0.2, 2.0, 2.0, 30, R, { glass: '#6f97bf', heli: true });
+        tower(ox + 2.5, oy + 0.4, 1.3, 1.5, 18, R, { style: 'band', wall: '#e2e2de' });
+        tower(ox + 0.4, oy + 2.6, 1.6, 1.2, 12, R, { glass: '#93b4c4', sign: 'ホテル', signBg: '#553c9a' });
+        tower(ox + 2.5, oy + 2.4, 1.3, 1.4, 9, R, { style: 'band', wall: '#ebe4d6', sign: '映画館', signBg: '#c53030' });
+        return;
+      }
+      tower(ox + 0.2, oy + 0.2, 1.7, 1.7, 24, R, { glass: '#7ea6c4', antenna: true });
+      tower(ox + 2.3, oy + 0.3, 1.5, 1.5, 16, R, { style: 'band', wall: '#e4e1db', sign: '銀行', signBg: '#2c5282' });
+      tower(ox + 0.3, oy + 2.3, 1.5, 1.4, 14, R, { glass: '#98b2c2' });
+      tower(ox + 2.3, oy + 2.3, 1.5, 1.5, 20, R, { glass: '#7395b3' });
+    },
+    K(ox, oy, R, key) {
+      fillSurf(ox, oy, 'concrete');
+      const v = (key.charCodeAt(0) + key.charCodeAt(2)) % 2;
+      factory(ox + 0.2, oy + 0.2, 1.8, 1.5, 9, R, { saw: true, sign: v ? '町工場' : '印刷所', signBg: '#553c9a' });
+      warehouse(ox + 2.3, oy + 0.3, 1.5, 1.4, 9, R);
+      // 住宅も混在できる
+      fillSurf(ox, oy, 'grass', 0, 2, 1, 3);
+      if (v) { house(ox + 0.3, oy + 2.4, R); tree(ox + 1.6, oy + 3.6, R, 0.7); }
+      else apartment(ox + 0.2, oy + 2.4, 1.6, 1.2, 4, R);
+      factory(ox + 2.2, oy + 2.3, 1.6, 1.5, 7, R, { saw: R() < 0.5 });
+      if (!v) chimney(ox + 3.5, oy + 2.0, 26, { rate: 0.2, plain: true });
+    },
+    L(ox, oy, R, key) {
+      fillSurf(ox, oy, 'concrete');
+      if (key === '0,7') { // 工業地域には住宅・寮も建てられる
+        factory(ox + 0.2, oy + 0.2, 3.6, 1.8, 13, R, { saw: true, sign: '機械工場', signBg: '#2c5282' });
+        apartment(ox + 0.2, oy + 2.4, 1.6, 1.2, 4, R, { wall: '#e7e2d6', sign: '社員寮', signBg: '#4a5568' });
+        warehouse(ox + 2.2, oy + 2.4, 1.6, 1.3, 9, R);
+        chimney(ox + 3.4, oy + 2.0, 44);
+        return;
+      }
+      factory(ox + 0.2, oy + 0.2, 3.6, 2.0, 15, R, { saw: true, sign: pick(R, ['製鉄所', '化学工場', '自動車工場']), signBg: '#2c5282' });
+      warehouse(ox + 0.3, oy + 2.6, 1.8, 1.2, 10, R);
+      parking(ox, oy, [[2, 3], [3, 3]], R);
+      chimney(ox + 3.3, oy + 2.45, 48);
+      if (R() < 0.6) chimney(ox + 2.6, oy + 2.45, 40);
+    },
+    M(ox, oy, R, key) {
+      fillSurf(ox, oy, 'concrete');
+      if (key === '0,8' || key === '1,8') { // 石油タンク群
+        tank(ox + 1.0, oy + 1.0, 0.85, 18, '#e8e6e1');
+        tank(ox + 3.0, oy + 1.0, 0.8, 16, '#e2e6ea');
+        tank(ox + 1.0, oy + 3.0, 0.8, 14, '#e8e6e1');
+        tank(ox + 3.0, oy + 3.0, 0.6, 22, '#d9dee3');
+        chimney(ox + 1.85, oy + 1.85, 56, { rate: 0.5 });
+        return;
+      }
+      factory(ox + 0.2, oy + 0.2, 3.6, 2.2, 22, R, { sign: 'プラント', signBg: '#1a365d' });
+      tank(ox + 0.9, oy + 3.2, 0.55, 12, '#d5d9dd');
+      tank(ox + 2.0, oy + 3.2, 0.55, 12, '#d5d9dd');
+      addObj({ // 配管ラック
+        x: ox + 2.7, y: oy + 2.6, w: 1.1, d: 1.2, ht: 30, kind: 'plant',
+        draw(c) {
+          const { x, y } = this;
+          for (let i = 0; i < 2; i++) for (let j = 0; j < 2; j++) prism(c, x + i * 0.85, y + j * 0.95, 0.12, 0.12, 0, 16, '#888', '#9aa0a6', '#7a8086');
+          prism(c, x, y, 1.0, 1.1, 8, 1.2, '#b8bec4', '#a0a7ae', '#868d94');
+          prism(c, x, y, 1.0, 1.1, 16, 1.2, '#b8bec4', '#a0a7ae', '#868d94');
+          prism(c, x + 0.35, y + 0.4, 0.3, 0.3, 17, 12, '#c9a227', '#e0b43a', '#b38f1f');
+        }
+      });
+      chimney(ox + 3.55, oy + 2.3, 60, { rate: 0.5 });
+    }
+  };
+
+  const CAR_COLORS = ['#e74c3c', '#ecf0f1', '#34495e', '#2980b9', '#f1c40f', '#95a5a6', '#16a085', '#d35400', '#ffffff', '#2c3e50', '#8e44ad'];
+
+  function generate() {
+    for (let by = 0; by < ROWS; by++) for (let bx = 0; bx < COLS; bx++) {
+      const z = LAYOUT[by][bx];
+      curZone = z;
+      GEN[z](bx * PITCH + 1, by * PITCH + 1, rng(bx * 977 + by * 131 + 17), by + ',' + bx);
+    }
+    curZone = null;
+    // 駅のホーム（線路上）
+    const sx = 26;
+    addObj({ x: sx, y: 15.02, w: 4, d: 0.24, ht: 14, kind: 'platformN', band: 1, keyAdj: -5, draw(c) { prism(c, sx, 15.02, 4, 0.24, 0, 2.2, '#d6d2c8', '#bfb9ad', '#a59f94'); } });
+    addObj({
+      x: sx, y: 15.74, w: 4, d: 0.24, ht: 14, kind: 'platformS', band: 1, keyAdj: 5,
+      draw(c) {
+        prism(c, sx, 15.74, 4, 0.24, 0, 2.2, '#d6d2c8', '#bfb9ad', '#a59f94');
+        for (let i = 0; i < 4; i++) prism(c, sx + 0.4 + i, 15.84, 0.06, 0.06, 2.2, 7, '#777', '#888', '#666');
+        prism(c, sx + 0.1, 15.62, 3.8, 0.45, 9.2, 0.8, '#5c7a99', '#4f6a85', '#435a71');
+      }
+    });
+    // 港のクレーン
+    curZone = null;
+    addObj({
+      x: 46.3, y: 7.2, w: 1.2, d: 1.2, ht: 60, kind: 'crane',
+      draw(c) {
+        const x = 46.3, y = 7.2, col = '#e05a3a';
+        [[0, 0], [1.05, 0], [0, 1.05], [1.05, 1.05]].forEach(([i, j]) => prism(c, x + i, y + j, 0.15, 0.15, 0, 30, col, col, shade(col, 0.78)));
+        prism(c, x, y, 1.2, 1.2, 28, 3, shade(col, 1.05), col, shade(col, 0.78));
+        prism(c, x - 0.2, y + 0.45, 3.2, 0.3, 31, 2, shade(col, 1.05), col, shade(col, 0.78));
+        line(c, W(x + 2.6, y + 0.6, 31), W(x + 2.6, y + 0.6, 14), '#333', 0.5);
+        prism(c, x + 2.45, y + 0.45, 0.3, 0.3, 11, 3, '#f1c40f', '#f1c40f', '#c29d0b');
+      }
+    });
+    // 岸壁のコンテナ
+    for (let i = 0; i < 6; i++) {
+      const cx = 46.15 + (i % 2) * 0.85, cy = 9.0 + Math.floor(i / 2) * 0.9;
+      const col = ['#c0392b', '#2980b9', '#27ae60', '#e67e22', '#8e44ad', '#16a085'][i];
+      addObj({ x: cx, y: cy, w: 0.7, d: 0.32, ht: 10, kind: 'container', draw(c) { prism(c, cx, cy, 0.7, 0.32, 0, 3.4, shade(col, 1.1), col, shade(col, 0.75), 'rgba(0,0,0,.25)'); prism(c, cx, cy, 0.7, 0.32, 3.4, 3.4, shade(col, 1.0), shade(col, 0.9), shade(col, 0.7), 'rgba(0,0,0,.25)'); } });
+    }
+  }
+
+  /* ============================================================
+   * スプライト化
+   * ============================================================ */
+  function bake(o) {
+    const pad = o.pad || 3;
+    const minX = W(o.x, o.y + o.d)[0] - pad, maxX = W(o.x + o.w, o.y)[0] + pad;
+    const minY = W(o.x, o.y, o.ht)[1] - pad, maxY = W(o.x + o.w, o.y + o.d)[1] + pad;
+    const cv = document.createElement('canvas');
+    cv.width = Math.max(1, Math.ceil((maxX - minX) * SS));
+    cv.height = Math.max(1, Math.ceil((maxY - minY) * SS));
+    const c = cv.getContext('2d');
+    c.setTransform(SS, 0, 0, SS, -minX * SS, -minY * SS);
+    c.lineJoin = 'round';
+    o.draw(c);
+    o.cv = cv; o.sx = minX; o.sy = minY; o.sw = cv.width / SS; o.sh = cv.height / SS;
+    o.key = o.x + o.w / 2 + o.y + o.d / 2 + (o.keyAdj || 0);
+    if (o.band === undefined) { const cy = o.y + o.d / 2; o.band = cy < RAIL_Y ? 0 : cy < RAIL_Y + 1 ? 1 : 2; }
+  }
+  function alphaAt(o, wx, wy) {
+    if (wx < o.sx || wy < o.sy || wx >= o.sx + o.sw || wy >= o.sy + o.sh) return 0;
+    if (!o.mask) o.mask = o.cv.getContext('2d').getImageData(0, 0, o.cv.width, o.cv.height).data;
+    const px = Math.floor((wx - o.sx) * SS), py = Math.floor((wy - o.sy) * SS);
+    return o.mask[(py * o.cv.width + px) * 4 + 3];
+  }
+
+  /* ============================================================
+   * 地面（静的レイヤー）
+   * ============================================================ */
+  const SURF_COL = { grass: '#bcd89a', pave: '#d8d3c9', concrete: '#c8c5be', field: '#b6c873', paddy: '#93c9a4', park: '#a3d47f', parking: '#9da2a9', yard: '#d9c39c', plaza: '#e5dccd' };
+  const DEFAULT_SURF = { A: 'grass', B: 'grass', H: 'field', C: 'grass', D: 'grass', E: 'grass', F: 'pave', G: 'pave', I: 'pave', J: 'pave', K: 'concrete', L: 'concrete', M: 'concrete' };
+  const G_X0 = -MH * HW - 6, G_Y0 = -6;
+  const G_W = (MW + MH) * HW + 12, G_H = (MW + MH) * HH + SLAB + 14;
+  const GS = 2;
+
+  function renderGround(strong) {
+    const cv = document.createElement('canvas');
+    cv.width = G_W * GS; cv.height = G_H * GS;
+    const c = cv.getContext('2d');
+    c.setTransform(GS, 0, 0, GS, -G_X0 * GS, -G_Y0 * GS);
+    // 台座
+    poly(c, [W(0, MH, 0), W(MW, MH, 0), W(MW, MH, -SLAB), W(0, MH, -SLAB)], '#8a6a4a');
+    poly(c, [W(MW, 0, 0), W(MW, MH, 0), W(MW, MH, -SLAB), W(MW, 0, -SLAB)], '#6e5238');
+    line(c, W(0, MH, -4), W(MW, MH, -4), 'rgba(255,255,255,.15)', 1);
+    line(c, W(MW, 0, -4), W(MW, MH, -4), 'rgba(255,255,255,.1)', 1);
+
+    for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+      const t = tileAt(x, y), q = qT(x, y, x + 1, y + 1, 0);
+      if (t === 'sea') {
+        poly(c, q, (x + y) % 2 ? '#4f94c6' : '#5299cb');
+        if ((x * 7 + y * 3) % 5 === 0) line(c, W(x + 0.2, y + 0.5), W(x + 0.6, y + 0.5), 'rgba(255,255,255,.35)', 0.6);
+        continue;
+      }
+      if (t === 'quay') { poly(c, q, '#b9b5ad', 'rgba(0,0,0,.08)'); continue; }
+      if (t === 'road' || t === 'cross') {
+        poly(c, q, '#6f737a');
+        const hor = y % PITCH === 0, ver = x % PITCH === 0;
+        if (hor && !ver) {
+          poly(c, qT(x, y, x + 1, y + 0.12, 0), '#b8b4ab'); poly(c, qT(x, y + 0.88, x + 1, y + 1, 0), '#b8b4ab');
+          line(c, W(x + 0.15, y + 0.5), W(x + 0.55, y + 0.5), '#f4f1e8', 0.7);
+          if (x % PITCH === 1 || x % PITCH === 4) for (let k = 0; k < 4; k++) poly(c, qT(x + (x % PITCH === 1 ? 0.12 : 0.7), y + 0.18 + k * 0.18, x + (x % PITCH === 1 ? 0.3 : 0.88), y + 0.27 + k * 0.18, 0), '#e9e6de');
+        } else if (ver && !hor && t === 'road') {
+          poly(c, qT(x, y, x + 0.12, y + 1, 0), '#b8b4ab'); poly(c, qT(x + 0.88, y, x + 1, y + 1, 0), '#b8b4ab');
+          line(c, W(x + 0.5, y + 0.15), W(x + 0.5, y + 0.55), '#f4f1e8', 0.7);
+          if (y % PITCH === 1 || y % PITCH === 4) for (let k = 0; k < 4; k++) poly(c, qT(x + 0.18 + k * 0.18, y + (y % PITCH === 1 ? 0.12 : 0.7), x + 0.27 + k * 0.18, y + (y % PITCH === 1 ? 0.3 : 0.88), 0), '#e9e6de');
+        }
+        if (t === 'cross') {
+          poly(c, qT(x, y + 0.3, x + 1, y + 0.7, 0), '#7c7f84');
+          line(c, W(x, y + 0.38), W(x + 1, y + 0.38), '#d0d0d0', 0.8); line(c, W(x, y + 0.62), W(x + 1, y + 0.62), '#d0d0d0', 0.8);
+        }
+        continue;
+      }
+      if (t === 'rail') {
+        poly(c, q, '#a2988a');
+        for (let k = 0; k < 4; k++) poly(c, qT(x + k * 0.25 + 0.06, y + 0.25, x + k * 0.25 + 0.14, y + 0.75, 0), '#6d5a48');
+        line(c, W(x, y + 0.38), W(x + 1, y + 0.38), '#4d4d4d', 0.8); line(c, W(x, y + 0.62), W(x + 1, y + 0.62), '#4d4d4d', 0.8);
+        continue;
+      }
+      const z = zoneAtTile(x, y), s = SURF[x + ',' + y] || DEFAULT_SURF[z];
+      const base = SURF_COL[s];
+      const zc = ZONES[z].color;
+      poly(c, q, mix(base, zc, strong ? 0.62 : 0.2), 'rgba(0,0,0,.05)');
+      if (s === 'field') for (let k = 1; k < 5; k++) line(c, W(x + 0.08, y + k * 0.2), W(x + 0.92, y + k * 0.2), rgba('#6f8f2f', strong ? 0.25 : 0.55), 0.8);
+      if (s === 'paddy') { for (let k = 1; k < 4; k++) for (let m = 1; m < 4; m++) { const p = W(x + k * 0.25, y + m * 0.25); c.fillStyle = rgba('#3f8f55', 0.6); c.fillRect(p[0] - 0.6, p[1] - 0.6, 1.2, 1.2); } }
+      if (s === 'parking') for (let k = 1; k < 4; k++) line(c, W(x + k * 0.3, y + 0.15), W(x + k * 0.3, y + 0.55), 'rgba(255,255,255,.75)', 0.4);
+      if (s === 'yard' && !strong) { c.save(); const p = W(x + 0.5, y + 0.5); c.beginPath(); c.ellipse(p[0], p[1], 10, 5, 0, 0, Math.PI * 2); c.strokeStyle = 'rgba(255,255,255,.5)'; c.lineWidth = 0.6; c.stroke(); c.restore(); }
+    }
+    // 駐車中の車
+    PARKED.forEach(p => prism(c, p.x, p.y, 0.22, 0.38, 0, 2.6, shade(p.col, 1.05), p.col, shade(p.col, 0.75), 'rgba(0,0,0,.25)'));
+    // 街区の境界線
+    for (let by = 0; by < ROWS; by++) for (let bx = 0; bx < COLS; bx++) {
+      const z = LAYOUT[by][bx], x0 = bx * PITCH + 1, y0 = by * PITCH + 1;
+      poly(c, qT(x0, y0, x0 + 4, y0 + 4, 0), null, strong ? shade(ZONES[z].color, 0.6) : 'rgba(255,255,255,.35)', strong ? 1.2 : 0.6);
+    }
+    return cv;
+  }
+
+  /* ============================================================
+   * 動くもの（車・人・電車・船・煙）
+   * ============================================================ */
+  const isH = (x, y) => x >= 0 && x < LAND_W && y >= 0 && y < MH && y % PITCH === 0 && y !== RAIL_Y;
+  const isV = (x, y) => x >= 0 && x < LAND_W && y >= 0 && y < MH && x % PITCH === 0;
+  const canGo = (x, y, dx, dy) => dx ? (isH(x, y) && isH(x + dx, y)) : (isV(x, y) && isV(x, y + dy));
+  const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+
+  const vehicles = [], people = [];
+  const train = { c: 10, v: 3.2, dir: 1, wait: 0, len: 6.1, stopped: false };
+  const ship = { y: 3, dir: 1, wait: 0 };
+  const smoke = [];
+
+  // 道路タイル（周辺の用途地域で重み付け）
+  const ROADS = [];
+  const PEOPLE_W = { A: 1, B: 1, H: 0.4, C: 1.2, D: 1.3, E: 1.5, F: 2, G: 1, I: 3.5, J: 5, K: 0.8, L: 0.5, M: 0.15 };
+  function nearZones(x, y) {
+    const zs = [];
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) { const z = zoneAtTile(x + dx, y + dy); if (z) zs.push(z); }
+    return zs;
+  }
+  function initRoads() {
+    for (let y = 0; y < MH; y++) for (let x = 0; x < LAND_W; x++) {
+      if (!(isH(x, y) || isV(x, y))) continue;
+      const zs = nearZones(x, y);
+      const w = zs.length ? zs.reduce((s, z) => s + PEOPLE_W[z], 0) / zs.length : 0.5;
+      ROADS.push({ x, y, w, zs });
+    }
+  }
+  function pickRoad(R, filter) {
+    const list = filter ? ROADS.filter(filter) : ROADS;
+    const tot = list.reduce((s, r) => s + r.w, 0);
+    let t = R() * tot;
+    for (const r of list) { t -= r.w; if (t <= 0) return r; }
+    return list[list.length - 1];
+  }
+  function validDirs(x, y, bounds) {
+    return DIRS.filter(([dx, dy]) => canGo(x, y, dx, dy) && (!bounds || bounds(x + dx, y + dy)));
+  }
+  function makeAgent(kind, R, bounds, filter) {
+    let r, ds;
+    for (let tries = 0; tries < 50; tries++) {
+      r = pickRoad(R, filter);
+      ds = validDirs(r.x, r.y, bounds);
+      if (ds.length && (!bounds || bounds(r.x, r.y))) break;
+    }
+    const [dx, dy] = pick(R, ds);
+    const a = { kind, tx: r.x, ty: r.y, dx, dy, p: R(), bounds, ox: 0, oy: 0 };
+    return a;
+  }
+  const VEH = {
+    car: { len: 0.42, wid: 0.24, h: 3, sp: 1.6, lane: 0.22 },
+    bus: { len: 0.8, wid: 0.27, h: 4.6, sp: 1.2, lane: 0.22 },
+    truck: { len: 0.7, wid: 0.27, h: 4.8, sp: 1.15, lane: 0.22 },
+    tractor: { len: 0.32, wid: 0.22, h: 3.4, sp: 0.55, lane: 0.22 }
+  };
+  function initAgents() {
+    const R = rng(2024);
+    const inBox = (x0, y0, x1, y1) => (x, y) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
+    for (let i = 0; i < 64; i++) { const a = makeAgent('car', R); a.col = pick(R, CAR_COLORS); vehicles.push(a); }
+    for (let i = 0; i < 5; i++) { const a = makeAgent('bus', R, inBox(15, 5, 40, 25)); a.col = pick(R, ['#2f855a', '#2b6cb0', '#dd6b20']); vehicles.push(a); }
+    for (let i = 0; i < 16; i++) { const a = makeAgent('truck', R, inBox(25, 0, 45, 30), r => r.x >= 30); a.col = pick(R, ['#2b6cb0', '#c53030', '#718096', '#f6e05e', '#e2e8f0']); vehicles.push(a); }
+    for (let i = 0; i < 3; i++) { const a = makeAgent('tractor', R, inBox(0, 0, 10, 10)); a.col = '#d14a2a'; vehicles.push(a); }
+    for (let i = 0; i < 190; i++) {
+      const a = makeAgent('person', R);
+      a.side = R() < 0.5 ? 1 : -1; a.sp = 0.22 + R() * 0.18;
+      a.col = pick(R, ['#e53e3e', '#3182ce', '#38a169', '#d69e2e', '#805ad5', '#2d3748', '#ed64a6', '#f7fafc', '#dd6b20']);
+      a.hair = pick(R, ['#2d2a26', '#4a3a2a', '#1a1a1a', '#7a6a5a']);
+      people.push(a);
+    }
+  }
+
+  function gateClosed(x) {
+    const t0 = train.c - train.len / 2 - 2.2, t1 = train.c + train.len / 2 + 2.2;
+    return x + 1 > t0 && x < t1;
+  }
+
+  function stepAgent(a, dt, isPerson) {
+    const spec = isPerson ? null : VEH[a.kind];
+    const sp = isPerson ? a.sp : spec.sp;
+    // 前方の車・踏切の確認
+    if (!isPerson) {
+      const nx = a.tx + a.dx, ny = a.ty + a.dy;
+      if (ny === RAIL_Y && a.dy && a.p > 0.25 && a.p < 0.6 && gateClosed(nx)) return;
+      const bx = a.tx + 0.5 + a.dx * a.p, by = a.ty + 0.5 + a.dy * a.p;
+      for (const b of vehicles) {
+        if (b === a || b.dx !== a.dx || b.dy !== a.dy) continue;
+        const cx = b.tx + 0.5 + b.dx * b.p, cy = b.ty + 0.5 + b.dy * b.p;
+        const ahead = (cx - bx) * a.dx + (cy - by) * a.dy;
+        const lat = Math.abs((cx - bx) * a.dy - (cy - by) * a.dx);
+        if (lat < 0.2 && ahead > 0 && ahead < (spec.len + VEH[b.kind].len) / 2 + 0.12) return;
+      }
+    }
+    a.p += sp * dt;
+    while (a.p >= 1) {
+      a.p -= 1; a.tx += a.dx; a.ty += a.dy;
+      let ds = validDirs(a.tx, a.ty, a.bounds).filter(([dx, dy]) => !(dx === -a.dx && dy === -a.dy));
+      if (isPerson && Math.random() < 0.04) ds = [];
+      if (!ds.length) { a.dx = -a.dx; a.dy = -a.dy; if (!canGo(a.tx, a.ty, a.dx, a.dy)) { const v = validDirs(a.tx, a.ty, a.bounds); if (v.length) [a.dx, a.dy] = v[0]; } }
+      else {
+        const straight = ds.find(([dx, dy]) => dx === a.dx && dy === a.dy);
+        const [dx, dy] = (straight && Math.random() < 0.55) ? straight : ds[Math.floor(Math.random() * ds.length)];
+        a.dx = dx; a.dy = dy;
+      }
+    }
+    // 車線（左側通行）・歩道
+    const lane = isPerson ? 0.43 * a.side : spec.lane;
+    const tx = a.dy * lane, ty = -a.dx * lane;
+    const k = Math.min(1, dt * 7);
+    a.ox += (tx - a.ox) * k; a.oy += (ty - a.oy) * k;
+    a.x = a.tx + 0.5 + a.dx * a.p + a.ox;
+    a.y = a.ty + 0.5 + a.dy * a.p + a.oy;
+  }
+
+  function updateTrain(dt) {
+    const ST = 28, MIN = 3.3, MAX = LAND_W - 3.3;
+    if (train.wait > 0) { train.wait -= dt; return; }
+    const prev = train.c;
+    train.c += train.v * train.dir * dt;
+    if (!train.stopped && (prev - ST) * (train.c - ST) <= 0) { train.c = ST; train.wait = 3.5; train.stopped = true; return; }
+    if (train.c > MAX || train.c < MIN) {
+      train.c = Math.max(MIN, Math.min(MAX, train.c)); train.dir *= -1; train.wait = 2.5; train.stopped = false;
+    }
+  }
+  function updateShip(dt) {
+    if (ship.wait > 0) { ship.wait -= dt; return; }
+    const prev = ship.y;
+    ship.y += ship.dir * 0.6 * dt;
+    if ((prev - 8.5) * (ship.y - 8.5) <= 0 && ship.dir > 0) { ship.wait = 6; }
+    if (ship.y > MH - 2.5) ship.dir = -1;
+    if (ship.y < 1.5) ship.dir = 1;
+  }
+  function updateSmoke(dt) {
+    for (const e of EMITTERS) {
+      e.t += dt;
+      if (e.t > e.rate) { e.t = 0; smoke.push({ x: e.x, y: e.y, z: e.z, age: 0, life: 5 + Math.random() * 2, r: 1.6 + Math.random(), zone: e.zone }); }
+    }
+    for (let i = smoke.length - 1; i >= 0; i--) {
+      const s = smoke[i];
+      s.age += dt; s.z += 7 * dt; s.x += 0.12 * dt; s.y -= 0.22 * dt; s.r += 1.2 * dt;
+      if (s.age > s.life) smoke.splice(i, 1);
+    }
+  }
+
+  // 描画（動くもの）
+  function drawVehicle(c, a) {
+    const s = VEH[a.kind];
+    const hor = a.dx !== 0;
+    const w = hor ? s.len : s.wid, d = hor ? s.wid : s.len;
+    const x = a.x - w / 2, y = a.y - d / 2;
+    const col = a.col;
+    if (a.kind === 'car') {
+      prism(c, x, y, w, d, 0.6, 2, shade(col, 1.05), col, shade(col, 0.72), 'rgba(0,0,0,.3)');
+      const cw = hor ? w * 0.55 : w, cd = hor ? d : d * 0.55;
+      const cx = hor ? x + (a.dx > 0 ? w * 0.12 : w * 0.33) : x, cy = hor ? y : y + (a.dy > 0 ? d * 0.12 : d * 0.33);
+      prism(c, cx, cy, cw * 0.95, cd * 0.95, 2.6, 1.6, shade(col, 1.12), '#5b7083', '#4a5d6e');
+    } else if (a.kind === 'bus') {
+      prism(c, x, y, w, d, 0.6, s.h, shade(col, 1.1), col, shade(col, 0.72), 'rgba(0,0,0,.3)');
+      bandWin(c, { x, y, w, d }, 0.6 + 0.4, 1, '#cfe6f3');
+      poly(c, qT(x, y, x + w, y + d, s.h + 0.6), '#f7fafc', 'rgba(0,0,0,.2)');
+    } else if (a.kind === 'truck') {
+      const front = 0.24;
+      const fx = hor ? (a.dx > 0 ? x + w - front : x) : x, fy = hor ? y : (a.dy > 0 ? y + d - front : y);
+      const bx = hor ? (a.dx > 0 ? x : x + front) : x, by = hor ? y : (a.dy > 0 ? y : y + front);
+      const bw = hor ? w - front : w, bd = hor ? d : d - front;
+      const draws = [
+        () => prism(c, bx, by, bw, bd, 0.6, s.h, '#eef0f2', '#dfe3e6', '#bfc5ca', 'rgba(0,0,0,.3)'),
+        () => prism(c, fx, fy, hor ? front : w, hor ? d : front, 0.6, s.h * 0.7, shade(col, 1.08), col, shade(col, 0.72), 'rgba(0,0,0,.3)')
+      ];
+      // 奥にあるほうから描く
+      ((hor && a.dx > 0) || (!hor && a.dy > 0)) ? (draws[0](), draws[1]()) : (draws[1](), draws[0]());
+    } else if (a.kind === 'tractor') {
+      prism(c, x, y, w, d, 1, 2.2, shade(col, 1.05), col, shade(col, 0.75), 'rgba(0,0,0,.3)');
+      prism(c, x + w * 0.3, y + d * 0.3, w * 0.4, d * 0.4, 3.2, 3, 'rgba(220,235,240,.7)', 'rgba(200,220,230,.7)', 'rgba(170,190,200,.7)');
+    }
+  }
+  function drawPerson(c, a, t) {
+    const p = W(a.x, a.y, 0);
+    const bob = Math.abs(Math.sin(t * 9 + a.p * 20)) * 0.5;
+    c.beginPath(); c.ellipse(p[0], p[1], 1.4, 0.7, 0, 0, Math.PI * 2); c.fillStyle = 'rgba(0,0,0,.18)'; c.fill();
+    c.fillStyle = '#2d3748'; c.fillRect(p[0] - 0.7, p[1] - 2.2 - bob, 1.4, 2.2);
+    c.fillStyle = a.col; c.fillRect(p[0] - 0.9, p[1] - 4.6 - bob, 1.8, 2.6);
+    c.beginPath(); c.arc(p[0], p[1] - 5.5 - bob, 0.95, 0, Math.PI * 2); c.fillStyle = '#f2d2b6'; c.fill();
+    c.beginPath(); c.arc(p[0], p[1] - 5.8 - bob, 0.9, Math.PI, 0); c.fillStyle = a.hair; c.fill();
+  }
+  function trainCars() {
+    const out = [], n = 4, cl = train.len / n;
+    for (let i = 0; i < n; i++) {
+      const x0 = train.c - train.len / 2 + i * cl + 0.04;
+      out.push({ x: x0, y: 15.31, w: cl - 0.08, d: 0.38, key: x0 + cl / 2 + 15.5, band: 1, head: (train.dir > 0 && i === n - 1) || (train.dir < 0 && i === 0) });
+    }
+    return out;
+  }
+  function drawTrainCar(c, b) {
+    prism(c, b.x, b.y, b.w, b.d, 1.2, 6.2, '#cfd5db', '#e7ebef', '#b8c0c8', 'rgba(0,0,0,.3)');
+    poly(c, qL(b.y + b.d, b.x, b.x + b.w, 2.2, 2.9), '#2f9e6a');
+    poly(c, qR(b.x + b.w, b.y, b.y + b.d, 2.2, 2.9), '#278556');
+    const n = 5;
+    for (let i = 0; i < n; i++) { const xa = b.x + b.w * (i + 0.2) / n, xb = b.x + b.w * (i + 0.8) / n; poly(c, qL(b.y + b.d, xa, xb, 3.6, 6.0), '#3f5366'); }
+    poly(c, qR(b.x + b.w, b.y + 0.06, b.y + b.d - 0.06, 3.6, 6.0), '#34495c');
+  }
+  function drawShip(c) {
+    const x = 48.6, y = ship.y - 1.4, w = 1.1, d = 2.8;
+    poly(c, [W(x, y + d, 0), W(x + w, y + d, 0), W(x + w, y + d + 0.4, 3.5), W(x, y + d + 0.4, 3.5)], '#a33b2a');
+    prism(c, x, y, w, d, -1, 4.5, '#5d4c45', '#a33b2a', '#842f22', 'rgba(0,0,0,.3)');
+    poly(c, qT(x + 0.08, y + 0.1, x + w - 0.08, y + d - 0.1, 3.55), '#7b6b5f');
+    prism(c, x + 0.15, y + 0.2, 0.8, 0.6, 3.5, 6, '#f7fafc', '#edf2f7', '#cbd5e0', 'rgba(0,0,0,.2)');
+    bandWin(c, { x: x + 0.15, y: y + 0.2, w: 0.8, d: 0.6 }, 3.5 + 1, 1, '#4a5568');
+    const cols = ['#c0392b', '#2980b9', '#27ae60', '#e67e22'];
+    for (let i = 0; i < 4; i++) prism(c, x + 0.15, y + 1.0 + i * 0.42, 0.8, 0.38, 3.5, 3, shade(cols[i], 1.1), cols[i], shade(cols[i], 0.75), 'rgba(0,0,0,.25)');
+    // 航跡
+    const p = W(x + w / 2, y - 0.2, 0);
+    c.beginPath(); c.ellipse(p[0], p[1], 7, 2.5, 0.45, 0, Math.PI * 2); c.fillStyle = 'rgba(255,255,255,.18)'; c.fill();
+  }
+  function drawGates(c) {
+    for (let x = 0; x < LAND_W; x += PITCH) {
+      const closed = gateClosed(x);
+      for (const [gx, gy, dir] of [[x + 0.05, RAIL_Y - 0.08, 1], [x + 0.95, RAIL_Y + 1.08, -1]]) {
+        const base = W(gx, gy, 0), top = W(gx, gy, 6);
+        line(c, base, top, '#333', 0.8);
+        const end = closed ? W(gx + 0.85 * dir, gy, 5) : W(gx + 0.1 * dir, gy, 13);
+        c.save(); c.setLineDash([1.5, 1.5]); line(c, W(gx, gy, 5), end, '#e53e3e', 1.1); c.restore();
+        line(c, W(gx, gy, 5), end, 'rgba(255,255,255,.6)', 0.3);
+        if (closed && Math.floor(performance.now() / 400) % 2) { c.beginPath(); c.arc(top[0], top[1], 1.2, 0, 7); c.fillStyle = '#ff3b30'; c.fill(); }
+      }
+    }
+  }
+
+  /* ============================================================
+   * カメラ・入力
+   * ============================================================ */
+  const stage = document.getElementById('stage');
+  const canvas = document.getElementById('city');
+  const ctx = canvas.getContext('2d');
+  const overlay = document.getElementById('overlay');
+  const tagsEl = document.getElementById('tags');
+  const card = document.getElementById('card');
+  const hoverTip = document.getElementById('hover');
+
+  const cam = { zoom: 1, x: 0, y: 0 };
+  let VW = 0, VH = 0, DPR = 1;
+  const BOUNDS = { x0: W(0, MH)[0] - 10, x1: W(MW, 0)[0] + 10, y0: -150, y1: W(MW, MH)[1] + SLAB + 10 };
+
+  function resize() {
+    const r = stage.getBoundingClientRect();
+    VW = r.width; VH = r.height; DPR = Math.min(2, window.devicePixelRatio || 1);
+    canvas.width = Math.round(VW * DPR); canvas.height = Math.round(VH * DPR);
+    overlay.setAttribute('viewBox', `0 0 ${VW} ${VH}`);
+  }
+  function fit() {
+    const pad = 20, top = 50;
+    const z = Math.min((VW - pad * 2) / (BOUNDS.x1 - BOUNDS.x0), (VH - top - pad) / (BOUNDS.y1 - BOUNDS.y0));
+    cam.zoom = Math.max(0.3, z);
+    cam.x = (VW - (BOUNDS.x1 - BOUNDS.x0) * cam.zoom) / 2 - BOUNDS.x0 * cam.zoom;
+    cam.y = top + (VH - top - pad - (BOUNDS.y1 - BOUNDS.y0) * cam.zoom) / 2 - BOUNDS.y0 * cam.zoom;
+  }
+  const toScreen = (wx, wy) => [cam.x + wx * cam.zoom, cam.y + wy * cam.zoom];
+  const toWorld = (sx, sy) => [(sx - cam.x) / cam.zoom, (sy - cam.y) / cam.zoom];
+  function zoomAt(f, sx, sy) {
+    const nz = Math.max(0.35, Math.min(5, cam.zoom * f));
+    const [wx, wy] = toWorld(sx, sy);
+    cam.zoom = nz; cam.x = sx - wx * nz; cam.y = sy - wy * nz;
+  }
+
+  // ピック
+  let sorted = [];
+  function pickZone(sx, sy) {
+    const [wx, wy] = toWorld(sx, sy);
+    for (let i = sorted.length - 1; i >= 0; i--) {
+      const o = sorted[i];
+      if (!o.cv || !o.zone) continue;
+      if (alphaAt(o, wx, wy) > 60) return o.zone;
+    }
+    const gx = (wx / HW + wy / HH) / 2, gy = (wy / HH - wx / HW) / 2;
+    return zoneAtTile(Math.floor(gx), Math.floor(gy));
+  }
+
+  const pointers = new Map();
+  let drag = null, moved = false, pinch = null;
+  canvas.addEventListener('pointerdown', e => {
+    canvas.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, { x: e.offsetX, y: e.offsetY });
+    if (pointers.size === 1) { drag = { x: e.offsetX, y: e.offsetY, cx: cam.x, cy: cam.y }; moved = false; }
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), z: cam.zoom }; drag = null; moved = true;
+    }
+  });
+  canvas.addEventListener('pointermove', e => {
+    if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.offsetX, y: e.offsetY });
+    if (pinch && pointers.size === 2) {
+      const [a, b] = [...pointers.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      zoomAt((pinch.z * d / pinch.d) / cam.zoom, (a.x + b.x) / 2, (a.y + b.y) / 2);
+      return;
+    }
+    if (drag) {
+      const dx = e.offsetX - drag.x, dy = e.offsetY - drag.y;
+      if (Math.abs(dx) + Math.abs(dy) > 4) { moved = true; canvas.classList.add('dragging'); }
+      if (moved) { cam.x = drag.cx + dx; cam.y = drag.cy + dy; }
+      return;
+    }
+    if (e.pointerType === 'mouse') setHover(pickZone(e.offsetX, e.offsetY), e.offsetX, e.offsetY);
+  });
+  const endPointer = e => {
+    pointers.delete(e.pointerId);
+    if (pointers.size < 2) pinch = null;
+    if (drag && !moved && pointers.size === 0) {
+      const z = pickZone(e.offsetX, e.offsetY);
+      select(z && z === selected ? null : z);
+      if (selected && VW < 860) ensureVisible(selected);
+    }
+    if (pointers.size === 0) { drag = null; canvas.classList.remove('dragging'); }
+  };
+  canvas.addEventListener('pointerup', endPointer);
+  canvas.addEventListener('pointercancel', e => { pointers.delete(e.pointerId); drag = null; pinch = null; });
+  canvas.addEventListener('pointerleave', () => setHover(null));
+  canvas.addEventListener('wheel', e => { e.preventDefault(); zoomAt(Math.exp(-e.deltaY * 0.0015), e.offsetX, e.offsetY); }, { passive: false });
+
+  let hovered = null;
+  function setHover(z, x, y) {
+    hovered = z;
+    if (!z) { hoverTip.hidden = true; return; }
+    hoverTip.hidden = false;
+    hoverTip.textContent = ZONES[z].name;
+    hoverTip.style.left = x + 'px'; hoverTip.style.top = y + 'px';
+  }
+
+  /* ============================================================
+   * UI：凡例・カード・リーダーライン
+   * ============================================================ */
+  let selected = null, strongColor = false, showTags = true, paused = false;
+  const legend = document.getElementById('legend');
+  const legendBtns = {};
+
+  // 地域ごとの街区と代表点
+  const ZBLOCKS = {}, REP = {};
+  function initZoneInfo() {
+    ZONE_ORDER.forEach(z => ZBLOCKS[z] = []);
+    for (let by = 0; by < ROWS; by++) for (let bx = 0; bx < COLS; bx++) ZBLOCKS[LAYOUT[by][bx]].push([bx, by]);
+    ZONE_ORDER.forEach(z => {
+      const bl = ZBLOCKS[z];
+      const mx = bl.reduce((s, b) => s + b[0], 0) / bl.length, my = bl.reduce((s, b) => s + b[1], 0) / bl.length;
+      let best = bl[0], bd = 1e9;
+      bl.forEach(b => { const d = (b[0] - mx) ** 2 + (b[1] - my) ** 2; if (d < bd) { bd = d; best = b; } });
+      REP[z] = { bx: best[0], by: best[1], x: best[0] * PITCH + 3, y: best[1] * PITCH + 3 };
+    });
+  }
+  function neighborsOf(z) {
+    const set = new Set();
+    for (let by = 0; by < ROWS; by++) for (let bx = 0; bx < COLS; bx++) {
+      if (LAYOUT[by][bx] !== z) continue;
+      for (const [dx, dy] of DIRS) { const r = LAYOUT[by + dy]; const n = r && r[bx + dx]; if (n && n !== z) set.add(n); }
+    }
+    return ZONE_ORDER.filter(n => set.has(n));
+  }
+
+  function buildLegend() {
+    const groups = ['住居系', '商業系', '工業系'];
+    groups.forEach(g => {
+      const h = document.createElement('div'); h.className = 'grp'; h.textContent = g; legend.appendChild(h);
+      ZONE_ORDER.filter(z => ZONES[z].group === g).forEach(z => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.style.setProperty('--zc', ZONES[z].color);
+        b.innerHTML = `<span class="sw"></span><span>${ZONES[z].name}</span><small>${ZBLOCKS[z].length}街区</small>`;
+        b.addEventListener('click', () => { select(selected === z ? null : z); if (selected) ensureVisible(z); });
+        legend.appendChild(b); legendBtns[z] = b;
+      });
+    });
+  }
+  function buildChecks() {
+    const ul = document.getElementById('checks');
+    ADJ_RULES.forEach(rule => {
+      const bad = [];
+      for (let by = 0; by < ROWS; by++) for (let bx = 0; bx < COLS; bx++) {
+        const z = LAYOUT[by][bx];
+        if (!rule.a.includes(z)) continue;
+        for (const [dx, dy] of DIRS) { const r = LAYOUT[by + dy]; const n = r && r[bx + dx]; if (n && rule.b.includes(n)) bad.push(`${ZONES[z].short}–${ZONES[n].short}`); }
+      }
+      const li = document.createElement('li');
+      li.innerHTML = bad.length ? `<span class="bad">要確認 ${bad.length}件</span> ${rule.label}` : `<span class="ok">✓ 隣接なし</span> ${rule.label}`;
+      ul.appendChild(li);
+    });
+  }
+
+  const tagEls = {};
+  function buildTags() {
+    ZONE_ORDER.forEach(z => {
+      const t = document.createElement('div');
+      t.className = 'tag'; t.style.setProperty('--zc', ZONES[z].color); t.textContent = ZONES[z].short;
+      t.title = ZONES[z].name;
+      t.addEventListener('click', () => select(selected === z ? null : z));
+      tagsEl.appendChild(t); tagEls[z] = t;
+    });
+  }
+
+  function esc(s) { return String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch])); }
+  function renderCard(z) {
+    const Z = ZONES[z];
+    const nb = neighborsOf(z);
+    card.style.setProperty('--zc', Z.color);
+    card.innerHTML = `
+      <header>
+        <span class="group">${Z.group}</span>
+        <h3>${Z.name}</h3>
+        <button class="close" type="button" aria-label="閉じる">×</button>
+      </header>
+      <p class="purpose">${esc(Z.purpose)}<small>都市計画法 第9条</small></p>
+      <div class="stats">
+        <div class="stat"><b>建ぺい率（指定の選択肢）</b><span>${Z.kenpei}</span></div>
+        <div class="stat"><b>容積率（指定の選択肢）</b><span>${Z.yoseki}</span></div>
+      </div>
+      <section><h4>高さ・形のルール</h4><ul>${Z.height.map(h => `<li>${esc(h)}</li>`).join('')}</ul></section>
+      <section><h4>建てられるものの例</h4><div class="chips">${Z.ok.map(s => `<span class="chip ok">○ ${esc(s)}</span>`).join('')}</div></section>
+      <section><h4>建てられないものの例</h4><div class="chips">${Z.ng.map(s => `<span class="chip ng">× ${esc(s)}</span>`).join('')}</div></section>
+      <section><h4>ジオラマの見どころ</h4><p class="look">${esc(Z.look)}</p></section>
+      <section class="neighbors"><h4>この街で隣り合う地域</h4><div class="chips">${nb.map(n => `<button type="button" data-z="${n}"><i style="background:${ZONES[n].color}"></i>${ZONES[n].short}</button>`).join('')}</div></section>`;
+    card.querySelector('.close').addEventListener('click', () => select(null));
+    card.querySelectorAll('[data-z]').forEach(b => b.addEventListener('click', () => { select(b.dataset.z); ensureVisible(b.dataset.z); }));
+    card.scrollTop = 0;
+  }
+  function select(z) {
+    selected = z || null;
+    Object.entries(legendBtns).forEach(([k, b]) => b.classList.toggle('on', k === selected));
+    if (selected) { renderCard(selected); card.hidden = false; } else { card.hidden = true; }
+  }
+  function ensureVisible(z) {
+    const r = REP[z], p = toScreen(...W(r.x, r.y, 0));
+    if (VW < 860) { cam.x += VW / 2 - p[0]; cam.y += VH * 0.2 - p[1]; return; } // スマホはカードの上に地点を出す
+    if (p[0] < 40 || p[0] > VW - 40 || p[1] < 60 || p[1] > VH - 40) { cam.x += VW / 2 - p[0]; cam.y += VH / 2 - p[1]; }
+  }
+
+  function updateOverlay(t) {
+    // ラベル
+    ZONE_ORDER.forEach(z => {
+      const el = tagEls[z];
+      if (!showTags) { el.style.display = 'none'; return; }
+      el.style.display = '';
+      const r = REP[z];
+      const [sx, sy] = toScreen(...W(r.x, r.y, 0));
+      el.style.left = sx + 'px'; el.style.top = (sy - 30) + 'px';
+      el.classList.toggle('dim', !!selected && z !== selected);
+    });
+    let svg = '';
+    if (showTags) ZONE_ORDER.forEach(z => {
+      const r = REP[z]; const [sx, sy] = toScreen(...W(r.x, r.y, 0));
+      const op = selected && z !== selected ? 0.3 : 0.9;
+      svg += `<line x1="${sx}" y1="${sy}" x2="${sx}" y2="${sy - 30}" stroke="${ZONES[z].color}" stroke-width="2" opacity="${op}"/><circle cx="${sx}" cy="${sy}" r="3" fill="#fff" stroke="${ZONES[z].color}" stroke-width="2" opacity="${op}"/>`;
+    });
+    // 選択中のリーダーライン
+    if (selected && !card.hidden) {
+      const z = selected, col = ZONES[z].color;
+      const r = REP[z]; const [px, py] = toScreen(...W(r.x, r.y, 0));
+      const narrow = VW < 860;
+      let ax, ay, d;
+      if (narrow) {
+        const cr = card.getBoundingClientRect(), sr = stage.getBoundingClientRect();
+        ax = Math.max(cr.left - sr.left + 20, Math.min(cr.right - sr.left - 20, px)); ay = cr.top - sr.top;
+        d = `M${px},${py} L${ax},${ay}`;
+      } else {
+        const cw = card.offsetWidth, ch = card.offsetHeight;
+        const left = px > VW / 2;
+        const cx = left ? 16 : VW - cw - 16;
+        const cy = Math.max(64, Math.min(VH - ch - 16, py - ch / 2 - 40));
+        card.style.left = cx + 'px'; card.style.top = cy + 'px';
+        ax = left ? cx + cw : cx; ay = Math.max(cy + 24, Math.min(cy + ch - 24, py - 60));
+        const ex = left ? ax + 36 : ax - 36;
+        d = `M${px},${py} L${ex},${ay} L${ax},${ay}`;
+      }
+      const pulse = 6 + Math.sin(t * 4) * 2;
+      svg += `<path d="${d}" fill="none" stroke="#fff" stroke-width="5" stroke-linejoin="round" opacity=".85"/>`;
+      svg += `<path d="${d}" fill="none" stroke="${col}" stroke-width="2.4" stroke-linejoin="round"/>`;
+      svg += `<circle cx="${px}" cy="${py}" r="${pulse + 4}" fill="none" stroke="${col}" stroke-width="2" opacity=".5"/>`;
+      svg += `<circle cx="${px}" cy="${py}" r="5" fill="${col}" stroke="#fff" stroke-width="2"/>`;
+      svg += `<circle cx="${ax}" cy="${ay}" r="3.5" fill="${col}"/>`;
+    }
+    overlay.innerHTML = svg;
+  }
+
+  document.getElementById('btnColor').addEventListener('click', e => { strongColor = !strongColor; e.currentTarget.setAttribute('aria-pressed', strongColor); });
+  document.getElementById('btnTags').addEventListener('click', e => { showTags = !showTags; e.currentTarget.setAttribute('aria-pressed', showTags); });
+  document.getElementById('btnPause').addEventListener('click', e => { paused = !paused; e.currentTarget.setAttribute('aria-pressed', paused); e.currentTarget.textContent = paused ? '再生' : '一時停止'; });
+  document.getElementById('btnZoomIn').addEventListener('click', () => zoomAt(1.25, VW / 2, VH / 2));
+  document.getElementById('btnZoomOut').addEventListener('click', () => zoomAt(0.8, VW / 2, VH / 2));
+  document.getElementById('btnFit').addEventListener('click', fit);
+  window.addEventListener('keydown', e => { if (e.key === 'Escape') select(null); });
+
+  /* ============================================================
+   * メインループ
+   * ============================================================ */
+  let groundNatural, groundStrong;
+
+  function drawSelection(c, z, t, strokeOnly) {
+    const col = ZONES[z].color;
+    ZBLOCKS[z].forEach(([bx, by]) => {
+      const x0 = bx * PITCH + 1, y0 = by * PITCH + 1;
+      const q = qT(x0 - 0.1, y0 - 0.1, x0 + 4.1, y0 + 4.1, 0);
+      if (!strokeOnly) poly(c, q, rgba(col, 0.45));
+      c.save(); c.setLineDash([4, 3]); c.lineDashOffset = -t * 12;
+      poly(c, q, null, strokeOnly ? rgba(col, 0.9) : '#fff', strokeOnly ? 1.5 : 2.2);
+      c.restore();
+      if (!strokeOnly) poly(c, q, null, col, 1);
+    });
+  }
+
+  let last = performance.now(), simT = 0;
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    if (!paused) {
+      simT += dt;
+      vehicles.forEach(a => stepAgent(a, dt, false));
+      people.forEach(a => stepAgent(a, dt, true));
+      updateTrain(dt); updateShip(dt); updateSmoke(dt);
+    }
+    const t = now / 1000;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.setTransform(DPR * cam.zoom, 0, 0, DPR * cam.zoom, DPR * cam.x, DPR * cam.y);
+    ctx.imageSmoothingEnabled = true;
+
+    // 地面
+    const g = strongColor ? groundStrong : groundNatural;
+    ctx.drawImage(g, G_X0, G_Y0, G_W, G_H);
+    // 波
+    for (let i = 0; i < 14; i++) {
+      const wx = LAND_W + 0.5 + ((i * 37) % 6), wy = ((i * 53 + simT * 0.8) % (MH - 1)) + 0.5;
+      const a = W(wx, wy), b = W(wx + 0.5, wy);
+      line(ctx, a, b, 'rgba(255,255,255,.45)', 0.6);
+    }
+    if (hovered && hovered !== selected) drawSelection(ctx, hovered, t, true);
+    if (selected) drawSelection(ctx, selected, t, false);
+
+    // 描画リスト
+    const dyn = [];
+    vehicles.forEach(a => dyn.push({ key: a.x + a.y, band: a.y < RAIL_Y ? 0 : a.y < RAIL_Y + 1 ? 1 : 2, v: a }));
+    people.forEach(a => dyn.push({ key: a.x + a.y, band: a.y < RAIL_Y ? 0 : a.y < RAIL_Y + 1 ? 1 : 2, p: a }));
+    trainCars().forEach(b => dyn.push({ key: b.key, band: 1, tr: b }));
+    dyn.push({ key: 48.6 + ship.y, band: ship.y < RAIL_Y ? 0 : 2, ship: true });
+    dyn.push({ key: 1e6, band: 1, gates: true });
+    sorted = OBJS.concat(dyn).sort((a, b) => a.band - b.band || a.key - b.key);
+
+    for (const o of sorted) {
+      if (o.cv) {
+        const dim = selected && o.zone !== selected;
+        if (dim) ctx.globalAlpha = 0.32;
+        ctx.drawImage(o.cv, o.sx, o.sy, o.sw, o.sh);
+        if (dim) ctx.globalAlpha = 1;
+      } else if (o.v) drawVehicle(ctx, o.v);
+      else if (o.p) drawPerson(ctx, o.p, simT);
+      else if (o.tr) drawTrainCar(ctx, o.tr);
+      else if (o.ship) drawShip(ctx);
+      else if (o.gates) drawGates(ctx);
+    }
+    // 煙
+    for (const s of smoke) {
+      const p = W(s.x, s.y, s.z), a = 0.45 * (1 - s.age / s.life);
+      ctx.beginPath(); ctx.arc(p[0], p[1], s.r, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(235,235,235,${selected && s.zone !== selected ? a * 0.4 : a})`; ctx.fill();
+    }
+    updateOverlay(t);
+    requestAnimationFrame(frame);
+  }
+
+  /* ============================================================
+   * 起動
+   * ============================================================ */
+  generate();
+  OBJS.forEach(bake);
+  groundNatural = renderGround(false);
+  groundStrong = renderGround(true);
+  initRoads(); initAgents(); initZoneInfo();
+  buildLegend(); buildChecks(); buildTags();
+  resize(); fit();
+  window.addEventListener('resize', () => { resize(); fit(); });
+  // 動作確認用
+  window.__diorama = { select, ZONES, LAYOUT, neighborsOf, cam, fit };
+  requestAnimationFrame(frame);
+})();

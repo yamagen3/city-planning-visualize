@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>用途地域ミニチュアジオラマ</title>
+  <meta name="description" content="都市計画法の13の用途地域がつながる架空の街をミニチュアジオラマで眺め、地域ごとの特徴を確認できる学習用ページ。">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true"></span>
+      <div>
+        <h1>用途地域ミニチュアジオラマ</h1>
+        <p>13の用途地域がつながる架空の街。地域をクリックすると特徴が表示されます。</p>
+      </div>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="stage" id="stage" aria-label="用途地域ジオラマ">
+      <canvas id="city"></canvas>
+      <svg id="overlay" aria-hidden="true"></svg>
+      <div id="tags"></div>
+      <div id="hover" class="hovertip" hidden></div>
+      <article id="card" class="card" hidden aria-live="polite"></article>
+
+      <div class="hud" role="toolbar" aria-label="表示の切り替え">
+        <button type="button" id="btnColor" aria-pressed="false" title="用途地域の色分けを強調">色分け</button>
+        <button type="button" id="btnTags" aria-pressed="true" title="地域名ラベルの表示">ラベル</button>
+        <button type="button" id="btnPause" aria-pressed="false" title="動きを一時停止">一時停止</button>
+        <span class="sep"></span>
+        <button type="button" id="btnZoomIn" title="拡大" aria-label="拡大">＋</button>
+        <button type="button" id="btnZoomOut" title="縮小" aria-label="縮小">−</button>
+        <button type="button" id="btnFit" title="全体を表示">全体</button>
+      </div>
+      <p class="hint">ドラッグで移動 ／ ホイール・ピンチで拡大縮小 ／ 地域をクリックで解説</p>
+    </section>
+
+    <aside class="side">
+      <section>
+        <h2>用途地域を選ぶ</h2>
+        <div id="legend" class="legend"></div>
+      </section>
+      <section>
+        <h2>この街の組み立て方</h2>
+        <p class="body">
+          西の田園・低層住宅地から、中高層住宅、住居地域、駅前の商業地域を経て、東の港の工業地域へと、
+          用途が段階的に変わるように配置しています。低層住居専用地域や田園住居地域は、
+          商業地域・工業系地域に直接接しないよう、第一種住居地域・準住居地域・近隣商業地域などを間に挟んでいます。
+        </p>
+        <h3>隣接チェック（このジオラマ）</h3>
+        <ul id="checks" class="checks"></ul>
+      </section>
+      <section class="note">
+        <p>
+          目的の文言は都市計画法第9条、建ぺい率・容積率は建築基準法第52・53条、建てられる用途は建築基準法別表第二の概要を、
+          学習用に要約しています。実際の数値や規制は自治体の都市計画で定められるため、各自治体の都市計画図などで確認してください。
+        </p>
+      </section>
+    </aside>
+  </main>
+
+  <script src="js/zones.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
