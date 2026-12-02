@@ -1150,6 +1150,7 @@
       t.title = ZONES[z].name;
       t.setAttribute('aria-label', ZONES[z].name);
       t.addEventListener('click', () => select(selected === z ? null : z, t));
+      t.addEventListener('focus', () => { hovered = z; }); t.addEventListener('blur', () => { if (hovered === z) hovered = null; });
       tagsEl.appendChild(t); tagEls[z] = t;
     });
   }
@@ -1177,19 +1178,32 @@
     let env = `M${X(road)},${Y(0)}`;
     for (let d = road; d <= road + site + 0.01; d += 0.5) env += ` L${X(d)},${Y(lim(d))}`;
     env += ` L${X(road + site)},${Y(0)} Z`;
+    // 輪郭線は図の上端（省略部分）を描かない
+    let edge = `M${X(road)},${Y(0)}`, pen = true;
+    for (let d = road; d <= road + site + 0.01; d += 0.5) {
+      const h = lim(d), top = h >= maxH - 0.01;
+      edge += `${top ? ' M' : (pen ? ' L' : ' M')}${X(d)},${Y(h)}`; pen = !top;
+    }
+    edge += ` L${X(road + site)},${Y(0)}`;
+    const notes = [];
+    if (!s.abs) notes.push(`図の上端（${maxH}m）より上は省略しています（絶対高さの制限はありません）`);
+    if (s.adj && s.adj[0] >= maxH) notes.push(`隣地斜線は高さ${s.adj[0]}mを超える部分にかかります`);
+    if (s.north && !s.abs) notes.push('北側斜線は日影規制が指定された区域では適用されません');
     const lines = [];
     if (s.road) lines.push(`<line x1="${X(0)}" y1="${Y(0)}" x2="${X(maxH / s.road)}" y2="${Y(maxH)}" class="l"/><text x="${X(0) + 2}" y="${Y(maxH) + 10}">道路斜線 ${s.road}</text>`);
     if (s.north) lines.push(`<line x1="${X(road + site)}" y1="${Y(s.north[0])}" x2="${X(road + site - (maxH - s.north[0]) / s.north[1])}" y2="${Y(maxH)}" class="l"/><text x="${X(road + site) + 3}" y="${Y(s.north[0]) + 3}">北側斜線 ${s.north[0]}m+${s.north[1]}</text>`);
-    if (s.adj && s.adj[0] >= maxH) lines.push(`<text x="${X(road + site) + 3}" y="${Y(maxH) + 10}">隣地斜線は${s.adj[0]}m超から</text><text x="${X(road + site) + 3}" y="${Y(maxH) + 20}">（図の範囲外）</text>`);
-    else if (s.adj) lines.push(`<line x1="${X(road + site)}" y1="${Y(s.adj[0])}" x2="${X(road + site - (maxH - s.adj[0]) / s.adj[1])}" y2="${Y(maxH)}" class="l"/><text x="${X(road + site) + 3}" y="${Y(s.adj[0]) + 3}">隣地斜線 ${s.adj[0]}m+${s.adj[1]}</text>`);
+    if (s.adj && s.adj[0] < maxH) lines.push(`<line x1="${X(road + site)}" y1="${Y(s.adj[0])}" x2="${X(road + site - (maxH - s.adj[0]) / s.adj[1])}" y2="${Y(maxH)}" class="l"/><text x="${X(road + site) + 3}" y="${Y(s.adj[0]) + 3}">隣地斜線 ${s.adj[0]}m+${s.adj[1]}</text>`);
     if (s.abs) lines.push(`<line x1="${X(road)}" y1="${Y(s.abs)}" x2="${X(road + site)}" y2="${Y(s.abs)}" class="l abs"/><text x="${X(road + site) + 3}" y="${Y(s.abs) + 12}">絶対高さ 10m（12m）</text>`);
     return `<figure class="section"><svg viewBox="0 0 ${Wd} ${Hd}" overflow="hidden" role="img" aria-label="${ZONES[z].short}の高さ制限の断面イメージ">
-      <path d="${env}" fill="${rgba(col, 0.35)}" stroke="${col}" stroke-width="1.5"/>
+      <path d="${env}" fill="${rgba(col, 0.35)}" stroke="none"/>
+      <path d="${edge}" fill="none" stroke="${col}" stroke-width="1.5"/>
+      ${[10, 20].map(h => `<line x1="${x0 - 4}" y1="${Y(h)}" x2="${Wd - 4}" y2="${Y(h)}" stroke="#ccd3db" stroke-width=".5"/><text x="${x0 + 1}" y="${Y(h) - 2}" class="tick">${h}m</text>`).join('')}
+
       ${lines.join('')}
       <line x1="4" y1="${g}" x2="${Wd - 4}" y2="${g}" stroke="#555"/>
       <rect x="${X(0)}" y="${g}" width="${road * k}" height="6" fill="#777"/>
       <text x="${X(0)}" y="${Hd - 4}">道路8m</text><text x="${X(road + site / 2)}" y="${Hd - 4}" text-anchor="middle">敷地（南 → 北）</text><text x="${X(road + site) + 3}" y="${Hd - 4}">北側の隣地</text>
-    </svg><figcaption>色の部分が建てられる高さの目安（道路幅8m・奥行24mの例。日影規制や容積率は含まない）</figcaption></figure>`;
+    </svg><figcaption>色の部分が建てられる高さの目安（道路幅8m・奥行24mの例。日影規制・容積率・道路斜線の適用距離は含まない）。${notes.join('。')}${notes.length ? '。' : ''}</figcaption></figure>`;
   }
   const DIFF = {
     A: '二低層と比べると、単独の店舗が建てられません（店舗兼用住宅の50㎡以下のみ）。',
@@ -1199,7 +1213,7 @@
     D: '一中高と違い、1,500㎡以下・2階以下の店舗や事務所が建てられます。',
     E: '二住と比べると、店舗・事務所は3,000㎡以下で、カラオケ・パチンコは建てられません。',
     F: '一住と違い、カラオケ・パチンコや10,000㎡以下の店舗が建てられます。',
-    G: '二住と違い、自動車の車庫や150㎡以下の修理工場、客席200㎡未満の劇場が建てられます。',
+    G: '二住と違い、300㎡を超える車庫、作業場150㎡までの自動車修理工場（二住は50㎡まで）、倉庫業の倉庫、客席200㎡未満の劇場が建てられます。',
     I: '商業と比べると、容積率は500%までで、キャバレー等は建てられません。',
     J: '近隣商業と違い、容積率は最大1,300%。日影規制の対象にもなりません。',
     K: '工業と比べると、危険性の大きい工場は建てられませんが、学校や病院、ホテルが建てられます。',
@@ -1242,7 +1256,7 @@
     if (selected) {
       card.hidden = false;
       renderCard(selected);
-      if (from) returnFocus = from;
+      returnFocus = (from && from.offsetParent !== null) ? from : legendBtns[selected];
       // キーボード操作で開いたときは見出しへフォーカスを移す
       if (from && (from.matches(':focus-visible') || hadFocusInCard)) card.querySelector('#cardTitle').focus({ preventScroll: true });
     } else {

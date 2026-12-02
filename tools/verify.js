@@ -94,11 +94,15 @@ function collectClickable() {
     const box = await p.locator('#city').boundingBox();
     await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await p.mouse.down(); await p.mouse.move(box.x + box.width / 2 - 80, box.y + box.height / 2 - 40, { steps: 5 }); await p.mouse.up();
-    const before = await p.evaluate(() => window.__diorama.cam);
+    const centerWorld = () => p.evaluate(() => {
+      const c = window.__diorama.cam, st = document.getElementById('stage').getBoundingClientRect();
+      return { zoom: c.zoom, wx: (st.width / 2 - c.x) / c.zoom, wy: (st.height / 2 - c.y) / c.zoom };
+    });
+    const before = await centerWorld();
     await p.setViewportSize({ width: vp.width, height: vp.height - 60 });
     await p.waitForTimeout(100);
-    const after = await p.evaluate(() => window.__diorama.cam);
-    r.keepsViewOnResize = Math.abs(before.zoom - after.zoom) < 1e-6;
+    const after = await centerWorld();
+    r.keepsViewOnResize = Math.abs(before.zoom - after.zoom) < 1e-6 && Math.hypot(before.wx - after.wx, before.wy - after.wy) < 2;
     await p.setViewportSize(vp);
     r.cardProblems = cards.filter(c => !c.inside || !c.pointVisible || c.pointCovered || c.hudCovered || !c.leader);
     report.viewports[name] = r;

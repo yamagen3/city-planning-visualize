@@ -83,7 +83,8 @@ body { background: var(--bg); color: var(--ink); display: flex; flex-direction: 
 .card .diff p { margin: 0; padding: 6px 8px; background: color-mix(in srgb, var(--zc) 14%, #fff); border-radius: 8px; font-size: 12.5px; line-height: 1.6; }
 .card .section { margin: 0 0 6px; }
 .card .section svg { width: 100%; height: auto; display: block; background: #f7f9fb; border-radius: 8px; }
-.card .section text { font-size: 8px; fill: #3a4452; }
+.card .section text { font-size: 9.5px; fill: #3a4452; }
+.card .section text.tick { font-size: 8.5px; fill: #7a8592; }
 .card .section .l { stroke: #c0392b; stroke-width: 1; stroke-dasharray: 3 2; }
 .card .section .l.abs { stroke: #2b6cb0; }
 .card .section figcaption { font-size: 10.5px; color: #6a7582; margin-top: 2px; }
