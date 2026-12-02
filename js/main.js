@@ -1202,7 +1202,7 @@
       t.setAttribute('aria-label', ZONES[z].name);
       t.addEventListener('click', () => select(selected === z ? null : z, t));
       t.addEventListener('focus', () => { if (t.matches(':focus-visible')) hovered = z; }); t.addEventListener('blur', () => { if (hovered === z) hovered = null; });
-      tagsEl.appendChild(t); tagEls[z] = t;
+      t.dataset.z = z; tagsEl.appendChild(t); tagEls[z] = t;
     });
   }
 
@@ -1313,7 +1313,7 @@
       if (from && (from.matches(':focus-visible') || hadFocusInCard)) card.querySelector('#cardTitle').focus({ preventScroll: true });
     } else if (!selectedFac) {
       card.hidden = true;
-      if (hadFocusInCard && returnFocus && document.contains(returnFocus)) returnFocus.focus({ preventScroll: true });
+      if (hadFocusInCard && returnFocus && document.contains(returnFocus)) (returnFocus.offsetParent !== null ? returnFocus : (returnFocus.closest('.pin') ? (facBtns[returnFocus.dataset.f] || legendBtns.A) : (legendBtns[returnFocus.dataset.z] || legendBtns.A))).focus({ preventScroll: true });
     }
   }
   /* ---------- 法的に意味のある施設 ---------- */
@@ -1354,7 +1354,7 @@
       pin.style.setProperty('--fc', F.color);
       pin.setAttribute('aria-label', F.name); pin.title = F.name;
       pin.addEventListener('click', () => selectFac(selectedFac === f ? null : f, pin));
-      tagsEl.appendChild(pin); pinEls[f] = pin;
+      pin.dataset.f = f; tagsEl.appendChild(pin); pinEls[f] = pin;
       const b = document.createElement('button');
       b.type = 'button'; b.style.setProperty('--fc', F.color); b.setAttribute('aria-pressed', 'false');
       b.innerHTML = `<span class="ficon">${F.icon}</span><span>${F.name}</span>`;
@@ -1412,7 +1412,7 @@
       if (VW < 860) ensureVisibleAt(facAnchor(selectedFac));
     } else if (!selected) {
       card.hidden = true;
-      if (hadFocusInCard && returnFocus && document.contains(returnFocus)) returnFocus.focus({ preventScroll: true });
+      if (hadFocusInCard && returnFocus && document.contains(returnFocus)) (returnFocus.offsetParent !== null ? returnFocus : (returnFocus.closest('.pin') ? (facBtns[returnFocus.dataset.f] || legendBtns.A) : (legendBtns[returnFocus.dataset.z] || legendBtns.A))).focus({ preventScroll: true });
     }
   }
   function ensureVisibleAt(p) {
@@ -1485,11 +1485,22 @@
       const op = (selected && z !== selected) || selectedFac ? 0.3 : 0.9;
       svg += `<line x1="${sx}" y1="${sy}" x2="${sx}" y2="${sy - h}" stroke="${ZONES[z].color}" stroke-width="2" opacity="${op}"/><circle cx="${sx}" cy="${sy}" r="3" fill="#fff" stroke="${ZONES[z].color}" stroke-width="2" opacity="${op}"/>`;
     });
-    // 施設のピン
+    // 施設のピン（地域ラベルと重なるときは横にずらし、細い線で元の位置とつなぐ）
+    const tagRects = showTags ? pts.map(({ z, sx, sy, h }) => { const w = tagEls[z].offsetWidth || 60; return { l: sx - w / 2 - 3, r: sx + w / 2 + 3, t: sy - h - 24, b: sy - h + 2 }; }) : [];
+    const PIN = VW < 860 ? 28 : 24;
     Object.entries(pinEls).forEach(([f, el]) => {
       if (!showPins) { el.style.display = 'none'; return; }
       el.style.display = '';
-      const [sx, sy] = facAnchor(f);
+      const [ax, ay] = facAnchor(f);
+      const hit = (x, y) => tagRects.some(t => x + PIN / 2 > t.l && x - PIN / 2 < t.r && y - 8 > t.t && y - 8 - PIN < t.b);
+      let sx = ax, sy = ay;
+      if (hit(ax, ay)) {
+        const c = [];
+        for (const dy of [0, -16, 16, -32]) for (let dx = 0; dx <= 120; dx += 8) { c.push([ax - dx, ay + dy], [ax + dx, ay + dy]); }
+        const ok = c.find(([x, y]) => !hit(x, y));
+        if (ok) [sx, sy] = ok;
+      }
+      if (sx !== ax || sy !== ay) svg += `<line x1="${ax}" y1="${ay}" x2="${sx}" y2="${sy - 8 - PIN / 2}" stroke="${FACILITIES[f].color}" stroke-width="1.5" opacity="${(selected || (selectedFac && f !== selectedFac)) ? 0.3 : 0.8}"/>`;
       el.style.left = sx + 'px'; el.style.top = (sy - 8) + 'px';
       el.classList.toggle('dim', (!!selectedFac && f !== selectedFac) || !!selected);
     });
@@ -1534,7 +1545,7 @@
   }
 
   document.getElementById('btnColor').addEventListener('click', e => { strongColor = !strongColor; e.currentTarget.setAttribute('aria-pressed', strongColor); });
-  document.getElementById('btnTags').addEventListener('click', e => { showTags = !showTags; e.currentTarget.setAttribute('aria-pressed', showTags); });
+  document.getElementById('btnTags').addEventListener('click', e => { showTags = !showTags; if (!showTags && returnFocus && returnFocus.classList.contains('tag')) returnFocus = legendBtns[returnFocus.dataset.z] || returnFocus; e.currentTarget.setAttribute('aria-pressed', showTags); });
   document.getElementById('btnXray').addEventListener('click', e => { xray = !xray; e.currentTarget.setAttribute('aria-pressed', xray); });
   document.getElementById('btnPause').addEventListener('click', e => setPaused(!paused));
   function setPaused(v) { paused = v; btnPause.textContent = paused ? '再生' : '一時停止'; btnPause.title = paused ? '動きを再開' : '動きを一時停止'; }
@@ -1642,7 +1653,7 @@
   groundStrong = renderGround(true);
   initRoads(); initAgents(); initZoneInfo(); initFacilities();
   buildLegend(); buildChecks(); buildTags(); buildFacilities();
-  document.getElementById('btnPins').addEventListener('click', e => { showPins = !showPins; e.currentTarget.setAttribute('aria-pressed', showPins); });
+  document.getElementById('btnPins').addEventListener('click', e => { showPins = !showPins; if (!showPins && returnFocus && returnFocus.classList.contains('pin')) returnFocus = facBtns[returnFocus.dataset.f] || returnFocus; e.currentTarget.setAttribute('aria-pressed', showPins); });
   resize(); fit();
   // アドレスバーの出入りなど高さだけの変化では視点を保つ。幅が変わったか未操作なら全体表示し直す
   window.addEventListener('resize', () => {

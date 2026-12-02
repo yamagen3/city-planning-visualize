@@ -118,6 +118,10 @@ function collectClickable() {
       out.badMatrix = Object.entries(FACILITIES).filter(([, F]) => F.matrix.length !== 13 || /[^○▲×]/.test(F.matrix)).map(([k]) => k);
       return out;
     });
+    r.pinOverlap = await p.evaluate(() => {
+      const tags = [...document.querySelectorAll('#tags .tag')].filter(t => t.offsetParent).map(t => t.getBoundingClientRect());
+      return [...document.querySelectorAll('#tags .pin')].filter(pn => { const r = pn.getBoundingClientRect(); return tags.some(t => r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top); }).map(pn => pn.textContent);
+    });
     r.hudOverflow = await p.evaluate(() => { const h = document.querySelector('.hud'); return h.scrollWidth > h.clientWidth + 1; });
     const facN = await p.$$eval('#facilities button', bs => bs.length);
     r.facilities.cardProblems = [];
@@ -153,7 +157,7 @@ function collectClickable() {
   report.pass = !report.errors.length && Object.values(report.viewports).every(v =>
     v.adjacencyOk && !v.signs.overflow.length && !v.cardProblems.length && v.minZoneClickable >= 90 && v.minClickableXray >= 95 &&
     v.a11y.pressed === 1 && v.a11y.tagsAreButtons && v.a11y.sectionSvg && v.a11y.diff && v.a11y.focusOnTitle && v.a11y.focusReturned && v.keepsViewOnResize &&
-    v.facilities.count > 0 && !v.facilities.mismatch.length && !v.facilities.tooClose.length && !v.facilities.cardProblems.length && !v.facilities.badMatrix.length && !v.hudOverflow) &&
+    v.facilities.count > 0 && !v.facilities.mismatch.length && !v.facilities.tooClose.length && !v.facilities.cardProblems.length && !v.facilities.badMatrix.length && !v.hudOverflow && !v.pinOverlap.length) &&
     report.reducedMotionPaused;
   console.log(JSON.stringify(report, null, 1));
   process.exit(report.pass ? 0 : 1);
