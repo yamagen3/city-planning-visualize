@@ -1,0 +1,11 @@
+{
+  "name": "city-planning-visualize",
+  "private": true,
+  "description": "用途地域ミニチュアジオラマ",
+  "scripts": {
+    "verify": "node tools/verify.js"
+  },
+  "devDependencies": {
+    "playwright": "^1.40.0"
+  }
+}

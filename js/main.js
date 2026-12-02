@@ -137,16 +137,26 @@
       poly(c, [W(x0, b.y + b.d, z), W(x1, b.y + b.d, z), W(x1, b.y + b.d, z + th)], shade(col, 0.9));
     }
   }
+  const SIGN_STATS = [];
   function signText(c, b, z, text, bg, fg, face = 'L') {
     // 南向き面に看板
     const p = face === 'L' ? W(b.x + b.w / 2, b.y + b.d, z) : W(b.x + b.w, b.y + b.d / 2, z);
     c.save();
     c.translate(p[0], p[1]);
     c.transform(1, face === 'L' ? 0.5 : -0.5, 0, 1, 0, 0);
-    c.font = 'bold 5px "Noto Sans JP", "Hiragino Sans", sans-serif';
-    const tw = c.measureText(text).width + 4;
-    c.fillStyle = bg; c.fillRect(-tw / 2, -4, tw, 6.5);
-    c.fillStyle = fg; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(text, 0, -0.6);
+    // 看板が壁の幅に収まるよう文字サイズを調整（最小3px）
+    const faceW = (face === 'L' ? b.w : b.d) * HW * 0.92;
+    let fs = 5;
+    c.font = `bold ${fs}px "Noto Sans JP", "Hiragino Sans", sans-serif`;
+    let tw = c.measureText(text).width + 4;
+    if (tw > faceW) {
+      fs = Math.max(3, fs * (faceW - 4) / (tw - 4));
+      c.font = `bold ${fs}px "Noto Sans JP", "Hiragino Sans", sans-serif`;
+      tw = c.measureText(text).width + 4;
+    }
+    SIGN_STATS.push({ text, overflow: Math.max(0, tw - faceW), fs });
+    c.fillStyle = bg; c.fillRect(-tw / 2, -fs * 0.8, tw, fs * 1.3);
+    c.fillStyle = fg; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(text, 0, -fs * 0.15);
     c.restore();
   }
 
@@ -356,7 +366,7 @@
     });
   }
   function playground(x, y) {
-    addObj({
+    return addObj({
       x, y, w: 0.8, d: 0.6, ht: 8, kind: 'play',
       draw(c) {
         prism(c, x, y, 0.15, 0.15, 0, 6, '#e74c3c', '#e74c3c', '#b03a2e');
@@ -381,7 +391,17 @@
       fillSurf(ox, oy, 'grass');
       if (key === '3,1') { // 小学校
         fillSurf(ox, oy, 'yard', 0, 2, 3, 3);
-        apartment(ox + 0.15, oy + 0.25, 3.7, 1.25, 3, R, { wall: '#f2efe8', sign: '小学校', signBg: '#2b6cb0' });
+        Object.assign(apartment(ox + 0.15, oy + 0.25, 3.7, 1.25, 3, R, { wall: '#f2efe8', sign: '小学校', signBg: '#2b6cb0' }), { fac: 'school', site: { x: ox, y: oy, w: 4, d: 4 } });
+        addObj({ // 時計塔
+          x: ox + 1.75, y: oy + 0.55, w: 0.5, d: 0.5, ht: 30, kind: 'clock',
+          draw(c) {
+            const { x, y } = this;
+            prism(c, x, y, 0.5, 0.5, 15, 8, '#e2ddd2', '#f2efe8', '#cfc9bd', 'rgba(0,0,0,.2)');
+            const p = W(x + 0.25, y + 0.5, 19); c.beginPath(); c.ellipse(p[0] - 2, p[1] - 1, 2.2, 2.6, 0, 0, 7); c.fillStyle = '#fff'; c.fill(); c.strokeStyle = '#333'; c.lineWidth = 0.4; c.stroke();
+            line(c, [p[0] - 2, p[1] - 1], [p[0] - 2, p[1] - 2.8], '#333', 0.4); line(c, [p[0] - 2, p[1] - 1], [p[0] - 0.8, p[1] - 0.6], '#333', 0.4);
+            c._wallR = '#cfc9bd'; c._wallL = '#f2efe8'; hipRoof(c, this, 23, 5, '#2b6cb0');
+          }
+        }).fac = 'school2';
         warehouse(ox + 2.5, oy + 1.65, 1.3, 0.7, 6, R, { wall: '#e8e1d0', roof: '#5b7a99' });
         for (let i = 0; i < 4; i++) tree(ox + 0.3 + i * 1.1, oy + 3.85, R, 0.8);
         return;
@@ -389,7 +409,11 @@
       if (key === '5,0') { // 街区公園
         fillSurf(ox, oy, 'park', 0, 2, 3, 3);
         house(ox + 0.4, oy + 0.35, R); house(ox + 2.4, oy + 0.3, R);
-        tree(ox + 1.8, oy + 1.5, R); playground(ox + 1.2, oy + 2.6);
+        tree(ox + 1.8, oy + 1.5, R); playground(ox + 1.2, oy + 2.6).fac = 'park';
+        addObj({ // 公園の看板
+          x: ox + 0.2, y: oy + 2.15, w: 0.5, d: 0.1, ht: 10, kind: 'parksign',
+          draw(c) { const { x, y } = this; prism(c, x + 0.05, y, 0.05, 0.05, 0, 4, '#6b4e34', '#6b4e34', '#5a412b'); prism(c, x + 0.4, y, 0.05, 0.05, 0, 4, '#6b4e34', '#6b4e34', '#5a412b'); prism(c, x, y, 0.5, 0.08, 4, 3, '#2f855a', '#38a169', '#2f855a'); }
+        }).fac = 'park';
         for (let i = 0; i < 6; i++) tree(ox + 0.3 + R() * 3.4, oy + 2.2 + R() * 1.6, R, 0.9);
         return;
       }
@@ -406,7 +430,20 @@
         const i = k % 2, j = k >> 1, lx = ox + i * 2, ly = oy + j * 2;
         if (k === special && key !== '4,1') {
           setSurf(lx + 1, ly + 1, 'pave'); setSurf(lx, ly + 1, 'pave');
-          shop(lx + 0.25, ly + 0.35, 1.4, 1.1, 1, R, { band: pick(R, ['#2f9e6a', '#2b6cb0', '#e67e22']), sign: 'コンビニ', awning: '#ffffff' });
+          shop(lx + 0.25, ly + 0.35, 1.4, 1.1, 1, R, { band: pick(R, ['#2f9e6a', '#2b6cb0', '#e67e22']), sign: 'コンビニ', awning: '#ffffff' }).fac = 'conbini';
+        } else if (key === '4,1' && k === 0) { // 保育所
+          setSurf(lx, ly + 1, 'yard'); setSurf(lx + 1, ly + 1, 'yard');
+          Object.assign(addObj({
+            x: lx + 0.25, y: ly + 0.25, w: 1.5, d: 0.9, ht: 14, kind: 'nursery',
+            draw(c) {
+              box(c, this, 0, FH, '#fff3d6');
+              windows(c, this, 0, 1, { per: 1.5, color: '#f6ad55', hv: 0.5 });
+              c._wallR = shade('#fff3d6', 0.78); c._wallL = '#fff3d6';
+              gable(c, this, FH, 4, '#ed8936', 'x');
+              signText(c, this, FH - 1.2, '保育所', '#d69e2e', '#fff');
+            }
+          }), { fac: 'nursery', site: { x: lx, y: ly, w: 2, d: 2 } });
+          playground(lx + 0.6, ly + 1.3);
         } else if (k === (special + 2) % 4) {
           apartment(lx + 0.2, ly + 0.3, 1.6, 1.1, 2, R, { per: 2, wall: '#efe8dc', balcony: true });
         } else {
@@ -422,7 +459,7 @@
       const fx = ox + corner[0], fy = oy + corner[1];
       if (key === '1,0') { // 農産物直売所
         setSurf(fx, fy + 1, 'pave'); setSurf(fx + 1, fy + 1, 'pave');
-        shop(fx + 0.25, fy + 0.25, 1.4, 0.9, 1, R, { wall: '#c89f6b', awning: '#5a8f3c', sign: '直売所', signBg: '#5a8f3c' });
+        shop(fx + 0.25, fy + 0.25, 1.4, 0.9, 1, R, { wall: '#c89f6b', awning: '#5a8f3c', sign: '直売所', signBg: '#5a8f3c' }).fac = 'farmstand';
         PARKED.push({ x: fx + 0.4, y: fy + 1.45, col: '#e8e8e8' }, { x: fx + 1.1, y: fy + 1.45, col: '#c0392b' });
       } else {
         const b = { x: fx + 0.2, y: fy + 0.25, w: 1.5, d: 1.2 };
@@ -441,7 +478,7 @@
       fillSurf(ox, oy, 'grass');
       if (key === '3,2') { // 病院
         parking(ox, oy, [[0, 3], [1, 3], [2, 3], [3, 3]], R);
-        apartment(ox + 0.2, oy + 0.2, 3.5, 2.2, 6, R, { wall: '#f5f6f7', cross: true, sign: '病院', signBg: '#2f855a', win: '#7fa0b8' });
+        Object.assign(apartment(ox + 0.2, oy + 0.2, 3.5, 2.2, 6, R, { wall: '#f5f6f7', cross: true, sign: '病院', signBg: '#2f855a', win: '#7fa0b8' }), { fac: 'hospital', site: { x: ox, y: oy, w: 4, d: 4 } });
         return;
       }
       apartment(ox + 0.2, oy + 0.25, 3.5, 1.0, 4 + Math.floor(R() * 2), R);
@@ -458,7 +495,7 @@
         return;
       }
       apartment(ox + 0.2, oy + 0.2, 2.0, 2.0, 7 + Math.floor(R() * 2), R);
-      apartment(ox + 2.5, oy + 0.3, 1.3, 1.3, 3, R, { wall: '#dfe4e8', sign: '事務所', signBg: '#4a5568' });
+      apartment(ox + 2.5, oy + 0.3, 1.3, 1.3, 2, R, { wall: '#dfe4e8', sign: '事務所', signBg: '#4a5568' });
       house(ox + 2.6, oy + 2.4, R);
       apartment(ox + 0.2, oy + 2.7, 1.8, 1.0, 5, R);
       tree(ox + 3.6, oy + 1.9, R, 0.7);
@@ -468,7 +505,7 @@
       const v = (key.charCodeAt(0) + key.charCodeAt(2)) % 3;
       if (v === 0) {
         apartment(ox + 0.2, oy + 0.2, 1.8, 1.6, 8, R);
-        tower(ox + 2.4, oy + 0.3, 1.3, 1.3, 7, R, { style: 'band', wall: '#efe2d0', sign: 'ホテル', signBg: '#6b46c1' });
+        tower(ox + 2.4, oy + 0.3, 1.3, 1.3, 7, R, { style: 'band', wall: '#efe2d0', sign: 'ホテル', signBg: '#6b46c1' }).fac = 'hotel';
         house(ox + 0.3, oy + 2.5, R); house(ox + 2.4, oy + 2.4, R);
       } else if (v === 1) {
         shop(ox + 0.2, oy + 0.3, 1.6, 1.2, 3, R, { sign: '店舗' });
@@ -481,12 +518,16 @@
         tree(ox + 3.5, oy + 3.4, R, 0.8);
       }
     },
-    F(ox, oy, R) {
+    F(ox, oy, R, key) {
       fillSurf(ox, oy, 'pave');
-      apartment(ox + 0.2, oy + 0.2, 1.8, 1.8, 10, R);
-      shop(ox + 2.2, oy + 0.3, 1.7, 1.4, 2, R, { wall: '#3b2f5c', band: '#ff4fa3', awning: '#ffd23f', sign: 'パチンコ', signBg: '#d6336c' });
-      shop(ox + 0.3, oy + 2.5, 1.3, 1.2, 4, R, { band: '#38b2ac', sign: 'カラオケ', signBg: '#319795' });
-      tower(ox + 2.2, oy + 2.2, 1.6, 1.6, 8, R, { style: 'band', wall: '#dcdfe3' });
+      // 北西側（奥の街区を隠しやすい位置）には低い建物、高い建物は南東側へ
+      if (key === '4,4') // 病院に近い街区なのでパチンコ店は置かない（風営法の距離制限）
+        shop(ox + 0.2, oy + 0.3, 1.7, 1.4, 2, R, { wall: '#e9e4da', awning: '#3a6db5', sign: 'ボウリング', signBg: '#3a6db5' });
+      else
+        shop(ox + 0.2, oy + 0.3, 1.7, 1.4, 2, R, { wall: '#3b2f5c', band: '#ff4fa3', awning: '#ffd23f', sign: 'パチンコ', signBg: '#d6336c' }).fac = 'pachinko';
+      shop(ox + 2.3, oy + 0.3, 1.4, 1.2, 4, R, { band: '#38b2ac', sign: 'カラオケ', signBg: '#319795' });
+      tower(ox + 0.3, oy + 2.3, 1.5, 1.5, 7, R, { style: 'band', wall: '#dcdfe3' });
+      apartment(ox + 2.2, oy + 2.1, 1.7, 1.7, 10, R);
     },
     G(ox, oy, R) {
       fillSurf(ox, oy, 'pave');
@@ -502,7 +543,7 @@
       });
       setSurf(ox + 2, oy + 2, 'parking'); setSurf(ox + 3, oy + 2, 'parking');
       for (let i = 0; i < 4; i++) PARKED.push({ x: ox + 2.15 + i * 0.45, y: oy + 2.35, col: pick(R, ['#c0392b', '#ecf0f1', '#2c3e50', '#2980b9']) });
-      factory(ox + 0.3, oy + 2.5, 1.5, 1.2, 8, R, { sign: '整備工場', signBg: '#2d3748' });
+      factory(ox + 0.3, oy + 2.6, 1.2, 1.1, 8, R, { sign: '整備工場', signBg: '#2d3748' }).fac = 'carrepair';
       warehouse(ox + 2.1, oy + 2.9, 1.7, 0.9, 8, R);
     },
     I(ox, oy, R) {
@@ -531,14 +572,30 @@
       if (key === '2,6') {
         tower(ox + 0.2, oy + 0.2, 2.0, 2.0, 30, R, { glass: '#6f97bf', heli: true });
         tower(ox + 2.5, oy + 0.4, 1.3, 1.5, 18, R, { style: 'band', wall: '#e2e2de' });
-        tower(ox + 0.4, oy + 2.6, 1.6, 1.2, 12, R, { glass: '#93b4c4', sign: 'ホテル', signBg: '#553c9a' });
-        tower(ox + 2.5, oy + 2.4, 1.3, 1.4, 9, R, { style: 'band', wall: '#ebe4d6', sign: '映画館', signBg: '#c53030' });
+        tower(ox + 0.4, oy + 2.6, 1.6, 1.2, 12, R, { glass: '#93b4c4', sign: 'ホテル', signBg: '#553c9a' }).fac = 'hotel';
+        tower(ox + 2.5, oy + 2.4, 1.3, 1.4, 9, R, { style: 'band', wall: '#ebe4d6', sign: '映画館', signBg: '#c53030' }).fac = 'theater';
         return;
       }
       tower(ox + 0.2, oy + 0.2, 1.7, 1.7, 24, R, { glass: '#7ea6c4', antenna: true });
       tower(ox + 2.3, oy + 0.3, 1.5, 1.5, 16, R, { style: 'band', wall: '#e4e1db', sign: '銀行', signBg: '#2c5282' });
       tower(ox + 0.3, oy + 2.3, 1.5, 1.4, 14, R, { glass: '#98b2c2' });
-      tower(ox + 2.3, oy + 2.3, 1.5, 1.5, 20, R, { glass: '#7395b3' });
+      // キャバレー（風俗営業）：商業地域のうち、学校・病院・保育所から離れた位置
+      addObj({
+        x: ox + 2.3, y: oy + 2.3, w: 1.5, d: 1.5, ht: 26, kind: 'cabaret',
+        draw(c) {
+          const { x, y, w, d } = this;
+          box(c, this, 0, 3 * FH, '#2a1838', '#3b2250');
+          bandWin(c, this, FH, 2, '#7a3d8f');
+          for (let i = 0; i < 3; i++) {
+            const z = 1 + i * FH;
+            poly(c, qL(y + d, x, x + w, z + 3.4, z + 4), ['#ff4fd8', '#ffd23f', '#4fd1ff'][i]);
+            poly(c, qR(x + w, y, y + d, z + 3.4, z + 4), ['#d13fb3', '#d1a92f', '#3fa9d1'][i]);
+          }
+          poly(c, qL(y + d, x + w * 0.35, x + w * 0.65, 0, 3.6), '#c9a227');
+          prism(c, x + w * 0.2, y + d * 0.3, w * 0.6, 0.1, 3 * FH, 6, '#ff4fd8', '#ff7ae0', '#d13fb3');
+          signText(c, this, 3 * FH + 4, 'キャバレー', '#9f3a9f', '#fff');
+        }
+      }).fac = 'cabaret';
     },
     K(ox, oy, R, key) {
       fillSurf(ox, oy, 'concrete');
@@ -556,7 +613,7 @@
       fillSurf(ox, oy, 'concrete');
       if (key === '0,7') { // 工業地域には住宅・寮も建てられる
         factory(ox + 0.2, oy + 0.2, 3.6, 1.8, 13, R, { saw: true, sign: '機械工場', signBg: '#2c5282' });
-        apartment(ox + 0.2, oy + 2.4, 1.6, 1.2, 4, R, { wall: '#e7e2d6', sign: '社員寮', signBg: '#4a5568' });
+        apartment(ox + 0.2, oy + 2.4, 1.6, 1.2, 4, R, { wall: '#e7e2d6', sign: '社員寮', signBg: '#4a5568' }).fac = 'dorm';
         warehouse(ox + 2.2, oy + 2.4, 1.6, 1.3, 9, R);
         chimney(ox + 3.4, oy + 2.0, 44);
         return;
@@ -570,7 +627,7 @@
     M(ox, oy, R, key) {
       fillSurf(ox, oy, 'concrete');
       if (key === '0,8' || key === '1,8') { // 石油タンク群
-        tank(ox + 1.0, oy + 1.0, 0.85, 18, '#e8e6e1');
+        tank(ox + 1.0, oy + 1.0, 0.85, 18, '#e8e6e1').fac = 'tank';
         tank(ox + 3.0, oy + 1.0, 0.8, 16, '#e2e6ea');
         tank(ox + 1.0, oy + 3.0, 0.8, 14, '#e8e6e1');
         tank(ox + 3.0, oy + 3.0, 0.6, 22, '#d9dee3');
@@ -645,7 +702,7 @@
     const cv = document.createElement('canvas');
     cv.width = Math.max(1, Math.ceil((maxX - minX) * SS));
     cv.height = Math.max(1, Math.ceil((maxY - minY) * SS));
-    const c = cv.getContext('2d');
+    const c = cv.getContext('2d', { willReadFrequently: true });
     c.setTransform(SS, 0, 0, SS, -minX * SS, -minY * SS);
     c.lineJoin = 'round';
     o.draw(c);
@@ -969,8 +1026,11 @@
   const tagsEl = document.getElementById('tags');
   const card = document.getElementById('card');
   const hoverTip = document.getElementById('hover');
+  const statusEl = document.getElementById('status');
+  const btnPause = document.getElementById('btnPause');
 
   const cam = { zoom: 1, x: 0, y: 0 };
+  let userMoved = false;
   let VW = 0, VH = 0, DPR = 1;
   const BOUNDS = { x0: W(0, MH)[0] - 10, x1: W(MW, 0)[0] + 10, y0: -150, y1: W(MW, MH)[1] + SLAB + 10 };
 
@@ -986,6 +1046,13 @@
     cam.zoom = Math.max(0.3, z);
     cam.x = (VW - (BOUNDS.x1 - BOUNDS.x0) * cam.zoom) / 2 - BOUNDS.x0 * cam.zoom;
     cam.y = top + (VH - top - pad - (BOUNDS.y1 - BOUNDS.y0) * cam.zoom) / 2 - BOUNDS.y0 * cam.zoom;
+    if (VW < 860) { // スマホ：全体だと小さすぎるので、駅を中心に拡大して表示（ドラッグで周囲を見られる）
+      const f = Math.min(2.2, Math.max(1, 0.62 / cam.zoom));
+      const [sx, sy] = toScreen(...W(28, 15, 0));
+      zoomAt(f, sx, sy);
+      const [nx, ny] = toScreen(...W(24, 15, 0));
+      cam.x += VW / 2 - nx; cam.y += (VH + top) / 2 - ny;
+    }
   }
   const toScreen = (wx, wy) => [cam.x + wx * cam.zoom, cam.y + wy * cam.zoom];
   const toWorld = (sx, sy) => [(sx - cam.x) / cam.zoom, (sy - cam.y) / cam.zoom];
@@ -997,16 +1064,17 @@
 
   // ピック
   let sorted = [];
-  function pickZone(sx, sy) {
+  function pickAt(sx, sy) {
     const [wx, wy] = toWorld(sx, sy);
     for (let i = sorted.length - 1; i >= 0; i--) {
       const o = sorted[i];
-      if (!o.cv || !o.zone) continue;
-      if (alphaAt(o, wx, wy) > 60) return o.zone;
+      if (!o.cv || !o.zone || (xray && TALL.has(o.kind))) continue;
+      if (alphaAt(o, wx, wy) > 60) return { zone: o.zone, fac: o.fac || null };
     }
     const gx = (wx / HW + wy / HH) / 2, gy = (wy / HH - wx / HW) / 2;
-    return zoneAtTile(Math.floor(gx), Math.floor(gy));
+    return { zone: zoneAtTile(Math.floor(gx), Math.floor(gy)), fac: null };
   }
+  const pickZone = (sx, sy) => pickAt(sx, sy).zone;
 
   const pointers = new Map();
   let drag = null, moved = false, pinch = null;
@@ -1024,45 +1092,50 @@
     if (pinch && pointers.size === 2) {
       const [a, b] = [...pointers.values()];
       const d = Math.hypot(a.x - b.x, a.y - b.y);
-      zoomAt((pinch.z * d / pinch.d) / cam.zoom, (a.x + b.x) / 2, (a.y + b.y) / 2);
+      zoomAt((pinch.z * d / pinch.d) / cam.zoom, (a.x + b.x) / 2, (a.y + b.y) / 2); userMoved = true;
       return;
     }
     if (drag) {
       const dx = e.offsetX - drag.x, dy = e.offsetY - drag.y;
       if (Math.abs(dx) + Math.abs(dy) > 4) { moved = true; canvas.classList.add('dragging'); }
-      if (moved) { cam.x = drag.cx + dx; cam.y = drag.cy + dy; }
+      if (moved) { cam.x = drag.cx + dx; cam.y = drag.cy + dy; userMoved = true; }
       return;
     }
-    if (e.pointerType === 'mouse') setHover(pickZone(e.offsetX, e.offsetY), e.offsetX, e.offsetY);
+    if (e.pointerType === 'mouse') { const h = pickAt(e.offsetX, e.offsetY); setHover(h.zone, e.offsetX, e.offsetY, h.fac); }
   });
   const endPointer = e => {
     pointers.delete(e.pointerId);
     if (pointers.size < 2) pinch = null;
     if (drag && !moved && pointers.size === 0) {
-      const z = pickZone(e.offsetX, e.offsetY);
-      select(z && z === selected ? null : z);
-      if (selected && VW < 860) ensureVisible(selected);
+      const hit = pickAt(e.offsetX, e.offsetY);
+      if (hit.fac) { selectFac(hit.fac === selectedFac ? null : hit.fac); }
+      else if (!hit.zone && selectedFac) selectFac(null);
+      else {
+        select(hit.zone && hit.zone === selected ? null : hit.zone);
+        if (selected && VW < 860) ensureVisible(selected);
+      }
     }
     if (pointers.size === 0) { drag = null; canvas.classList.remove('dragging'); }
   };
   canvas.addEventListener('pointerup', endPointer);
   canvas.addEventListener('pointercancel', e => { pointers.delete(e.pointerId); drag = null; pinch = null; });
   canvas.addEventListener('pointerleave', () => setHover(null));
-  canvas.addEventListener('wheel', e => { e.preventDefault(); zoomAt(Math.exp(-e.deltaY * 0.0015), e.offsetX, e.offsetY); }, { passive: false });
+  canvas.addEventListener('wheel', e => { e.preventDefault(); userMoved = true; zoomAt(Math.exp(-e.deltaY * 0.0015), e.offsetX, e.offsetY); }, { passive: false });
 
   let hovered = null;
-  function setHover(z, x, y) {
+  function setHover(z, x, y, fac) {
     hovered = z;
     if (!z) { hoverTip.hidden = true; return; }
     hoverTip.hidden = false;
-    hoverTip.textContent = ZONES[z].name;
+    hoverTip.textContent = fac ? `${FACILITIES[fac].name}（${ZONES[z].short}）` : ZONES[z].name;
     hoverTip.style.left = x + 'px'; hoverTip.style.top = y + 'px';
   }
 
   /* ============================================================
    * UI：凡例・カード・リーダーライン
    * ============================================================ */
-  let selected = null, strongColor = false, showTags = true, paused = false;
+  let selected = null, strongColor = false, showTags = true, paused = false, xray = false;
+  const TALL = new Set(['tower', 'apt', 'chimney', 'tank', 'factory', 'plant', 'clock', 'cabaret']);
   const legend = document.getElementById('legend');
   const legendBtns = {};
 
@@ -1096,7 +1169,11 @@
         const b = document.createElement('button');
         b.type = 'button'; b.style.setProperty('--zc', ZONES[z].color);
         b.innerHTML = `<span class="sw"></span><span>${ZONES[z].name}</span><small>${ZBLOCKS[z].length}街区</small>`;
-        b.addEventListener('click', () => { select(selected === z ? null : z); if (selected) ensureVisible(z); });
+        b.setAttribute('aria-pressed', 'false');
+        b.addEventListener('click', () => { select(selected === z ? null : z, b); if (selected) ensureVisible(z); });
+        const hv = on => () => { hovered = on ? z : (hovered === z ? null : hovered); };
+        b.addEventListener('mouseenter', hv(true)); b.addEventListener('mouseleave', hv(false));
+        b.addEventListener('focus', () => { if (b.matches(':focus-visible')) hv(true)(); }); b.addEventListener('blur', hv(false));
         legend.appendChild(b); legendBtns[z] = b;
       });
     });
@@ -1119,14 +1196,81 @@
   const tagEls = {};
   function buildTags() {
     ZONE_ORDER.forEach(z => {
-      const t = document.createElement('div');
-      t.className = 'tag'; t.style.setProperty('--zc', ZONES[z].color); t.textContent = ZONES[z].short;
+      const t = document.createElement('button');
+      t.type = 'button'; t.className = 'tag'; t.style.setProperty('--zc', ZONES[z].color); t.textContent = ZONES[z].short;
       t.title = ZONES[z].name;
-      t.addEventListener('click', () => select(selected === z ? null : z));
-      tagsEl.appendChild(t); tagEls[z] = t;
+      t.setAttribute('aria-label', ZONES[z].name);
+      t.addEventListener('click', () => select(selected === z ? null : z, t));
+      t.addEventListener('focus', () => { if (t.matches(':focus-visible')) hovered = z; }); t.addEventListener('blur', () => { if (hovered === z) hovered = null; });
+      t.dataset.z = z; tagsEl.appendChild(t); tagEls[z] = t;
     });
   }
 
+  // 高さ規制の断面図（南側道路 → 敷地 → 北側の隣地）。数値は代表例
+  const SECTION = {
+    A: { abs: 10, road: 1.25, north: [5, 1.25] }, B: { abs: 10, road: 1.25, north: [5, 1.25] }, H: { abs: 10, road: 1.25, north: [5, 1.25] },
+    C: { road: 1.25, north: [10, 1.25], adj: [20, 1.25] }, D: { road: 1.25, north: [10, 1.25], adj: [20, 1.25] },
+    E: { road: 1.25, adj: [20, 1.25] }, F: { road: 1.25, adj: [20, 1.25] }, G: { road: 1.25, adj: [20, 1.25] },
+    I: { road: 1.5, adj: [31, 2.5] }, J: { road: 1.5, adj: [31, 2.5] }, K: { road: 1.5, adj: [31, 2.5] }, L: { road: 1.5, adj: [31, 2.5] }, M: { road: 1.5, adj: [31, 2.5] }
+  };
+  function sectionSvg(z) {
+    const s = SECTION[z], col = ZONES[z].color;
+    const Wd = 300, Hd = 150, g = 132, k = 4.4, road = 8, site = 24, x0 = 12; // 1m = k px
+    const X = m => x0 + m * k, Y = h => g - h * k, maxH = 28;
+    const lim = d => { // 道路の反対側からの距離 d（m）での高さ上限
+      let h = maxH;
+      if (s.road) h = Math.min(h, s.road * d);
+      const back = road + site - d; // 北側境界までの距離
+      if (s.north) h = Math.min(h, s.north[0] + s.north[1] * back);
+      if (s.adj) h = Math.min(h, s.adj[0] + s.adj[1] * back);
+      if (s.abs) h = Math.min(h, s.abs);
+      return h;
+    };
+    let env = `M${X(road)},${Y(0)}`;
+    for (let d = road; d <= road + site + 0.01; d += 0.5) env += ` L${X(d)},${Y(lim(d))}`;
+    env += ` L${X(road + site)},${Y(0)} Z`;
+    // 輪郭線は図の上端（省略部分）を描かない
+    let edge = `M${X(road)},${Y(0)}`, pen = true;
+    for (let d = road; d <= road + site + 0.01; d += 0.5) {
+      const h = lim(d), top = h >= maxH - 0.01;
+      edge += `${(top && !pen) ? ' M' : ' L'}${X(d)},${Y(h)}`; pen = !top;
+    }
+    edge += ` L${X(road + site)},${Y(0)}`;
+    const notes = [];
+    if (!s.abs) notes.push(`図の上端（${maxH}m）より上は省略しています（絶対高さの制限はありません）`);
+    if (s.adj && s.adj[0] >= maxH) notes.push(`隣地斜線は高さ${s.adj[0]}mを超える部分にかかります`);
+    if (s.north && !s.abs) notes.push('北側斜線は日影規制が指定された区域では適用されません');
+    const lines = [];
+    if (s.road) lines.push(`<line x1="${X(0)}" y1="${Y(0)}" x2="${X(maxH / s.road)}" y2="${Y(maxH)}" class="l"/><text x="${X(0) + 2}" y="${Y(maxH) + 10}">道路斜線 ${s.road}</text>`);
+    if (s.north) lines.push(`<line x1="${X(road + site)}" y1="${Y(s.north[0])}" x2="${X(road + site - (maxH - s.north[0]) / s.north[1])}" y2="${Y(maxH)}" class="l"/><text x="${X(road + site) + 3}" y="${Y(s.north[0]) + 3}">北側斜線 ${s.north[0]}m+${s.north[1]}</text>`);
+    if (s.adj && s.adj[0] < maxH) lines.push(`<line x1="${X(road + site)}" y1="${Y(s.adj[0])}" x2="${X(road + site - (maxH - s.adj[0]) / s.adj[1])}" y2="${Y(maxH)}" class="l"/><text x="${X(road + site) + 3}" y="${Y(s.adj[0]) + 3}">隣地斜線 ${s.adj[0]}m+${s.adj[1]}</text>`);
+    if (s.abs) lines.push(`<line x1="${X(road)}" y1="${Y(s.abs)}" x2="${X(road + site)}" y2="${Y(s.abs)}" class="l abs"/><text x="${X(road + site) + 3}" y="${Y(s.abs) + 12}">絶対高さ 10m（12m）</text>`);
+    return `<figure class="section"><svg viewBox="0 0 ${Wd} ${Hd}" overflow="hidden" role="img" aria-label="${ZONES[z].short}の高さ制限の断面イメージ">
+      <path d="${env}" fill="${rgba(col, 0.35)}" stroke="none"/>
+      <path d="${edge}" fill="none" stroke="${col}" stroke-width="1.5"/>
+      ${[10, 20].map(h => `<line x1="${x0 - 4}" y1="${Y(h)}" x2="${X(road + site)}" y2="${Y(h)}" stroke="#ccd3db" stroke-width=".5"/><text x="${x0 + 1}" y="${Y(h) - 2}" class="tick">${h}m</text>`).join('')}
+
+      ${lines.join('')}
+      <line x1="4" y1="${g}" x2="${Wd - 4}" y2="${g}" stroke="#555"/>
+      <rect x="${X(0)}" y="${g}" width="${road * k}" height="6" fill="#777"/>
+      <text x="${X(0)}" y="${Hd - 4}">道路8m</text><text x="${X(road + site / 2)}" y="${Hd - 4}" text-anchor="middle">敷地（南 → 北）</text><text x="${X(road + site) + 3}" y="${Hd - 4}">北側の隣地</text>
+    </svg><figcaption>色の部分が建てられる高さの目安（道路幅8m・奥行24mの例。日影規制・容積率・道路斜線の適用距離は含まない）。${notes.join('。')}${notes.length ? '。' : ''}</figcaption></figure>`;
+  }
+  const DIFF = {
+    A: '二低層と比べると、単独の店舗が建てられません（店舗兼用住宅の50㎡以下のみ）。',
+    B: '一低層と違い、150㎡以下・2階以下のコンビニや飲食店が建てられます。',
+    H: '一低層・二低層と同じ高さの規制で、農産物直売所や農家レストラン（500㎡以下）が建てられます。',
+    C: '二中高と比べると、事務所が建てられず、店舗も500㎡以下に限られます。',
+    D: '一中高と違い、1,500㎡以下・2階以下の店舗や事務所が建てられます。',
+    E: '二住と比べると、店舗・事務所は3,000㎡以下で、カラオケ・パチンコは建てられません。',
+    F: '一住と違い、カラオケ・パチンコや10,000㎡以下の店舗が建てられます。',
+    G: '二住と違い、300㎡を超える車庫、作業場150㎡までの自動車修理工場（二住は50㎡まで）、倉庫業の倉庫、客席200㎡未満の劇場が建てられます。',
+    I: '商業と比べると、容積率は500%までで、キャバレー等は建てられません。',
+    J: '近隣商業と違い、容積率は最大1,300%。日影規制の対象にもなりません。',
+    K: '工業と比べると、危険性の大きい工場は建てられませんが、学校や病院、ホテルが建てられます。',
+    L: '準工業と違い、危険性の大きい工場も建てられますが、学校・病院・ホテルは建てられません。',
+    M: '工業と違い、住宅（寮を含む）や店舗も建てられない、工場のための地域です。'
+  };
   function esc(s) { return String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch])); }
   function renderCard(z) {
     const Z = ZONES[z];
@@ -1135,64 +1279,259 @@
     card.innerHTML = `
       <header>
         <span class="group">${Z.group}</span>
-        <h3>${Z.name}</h3>
+        <h3 id="cardTitle" tabindex="-1">${Z.name}</h3>
         <button class="close" type="button" aria-label="閉じる">×</button>
       </header>
-      <p class="purpose">${esc(Z.purpose)}<small>都市計画法 第9条</small></p>
+      <p class="purpose">${esc(Z.purpose)}<small>都市計画法 第9条第${Z.art}項</small></p>
       <div class="stats">
         <div class="stat"><b>建ぺい率（指定の選択肢）</b><span>${Z.kenpei}</span></div>
         <div class="stat"><b>容積率（指定の選択肢）</b><span>${Z.yoseki}</span></div>
       </div>
-      <section><h4>高さ・形のルール</h4><ul>${Z.height.map(h => `<li>${esc(h)}</li>`).join('')}</ul></section>
+      <p class="note-s">${esc(KENPEI_NOTE)} 実際の値は自治体が上の選択肢から指定します。</p>
+      ${DIFF[z] ? `<section class="diff"><h4>似た地域との違い</h4><p>${esc(DIFF[z])}</p></section>` : ''}
+      <section><h4>高さ・形のルール</h4>${sectionSvg(z)}<ul>${Z.height.map(h => `<li>${esc(h)}</li>`).join('')}</ul></section>
       <section><h4>建てられるものの例</h4><div class="chips">${Z.ok.map(s => `<span class="chip ok">○ ${esc(s)}</span>`).join('')}</div></section>
       <section><h4>建てられないものの例</h4><div class="chips">${Z.ng.map(s => `<span class="chip ng">× ${esc(s)}</span>`).join('')}</div></section>
       <section><h4>ジオラマの見どころ</h4><p class="look">${esc(Z.look)}</p></section>
       <section class="neighbors"><h4>この街で隣り合う地域</h4><div class="chips">${nb.map(n => `<button type="button" data-z="${n}"><i style="background:${ZONES[n].color}"></i>${ZONES[n].short}</button>`).join('')}</div></section>`;
     card.querySelector('.close').addEventListener('click', () => select(null));
-    card.querySelectorAll('[data-z]').forEach(b => b.addEventListener('click', () => { select(b.dataset.z); ensureVisible(b.dataset.z); }));
+    card.querySelectorAll('[data-z]').forEach(b => b.addEventListener('click', () => { select(b.dataset.z, legendBtns[b.dataset.z]); ensureVisible(b.dataset.z); }));
     card.scrollTop = 0;
   }
-  function select(z) {
+  let returnFocus = null;
+  function select(z, from) {
+    const hadFocusInCard = card.contains(document.activeElement);
     selected = z || null;
-    Object.entries(legendBtns).forEach(([k, b]) => b.classList.toggle('on', k === selected));
-    if (selected) { renderCard(selected); card.hidden = false; } else { card.hidden = true; }
+    if (selected) { selectedFac = null; syncFacButtons(); }
+    Object.entries(legendBtns).forEach(([k, b]) => { b.classList.toggle('on', k === selected); b.setAttribute('aria-pressed', String(k === selected)); });
+    if (selected || !selectedFac) statusEl.textContent = selected ? `${ZONES[selected].name}を表示中` : '';
+    if (selected) {
+      card.hidden = false;
+      renderCard(selected);
+      returnFocus = (from && from.offsetParent !== null) ? from : legendBtns[selected];
+      // キーボード操作で開いたときは見出しへフォーカスを移す
+      if (from && (from.matches(':focus-visible') || hadFocusInCard)) card.querySelector('#cardTitle').focus({ preventScroll: true });
+    } else if (!selectedFac) {
+      card.hidden = true;
+      if (hadFocusInCard && returnFocus && document.contains(returnFocus)) (returnFocus.offsetParent !== null ? returnFocus : (returnFocus.closest('.pin') ? (facBtns[returnFocus.dataset.f] || legendBtns.A) : (legendBtns[returnFocus.dataset.z] || legendBtns.A))).focus({ preventScroll: true });
+    }
+  }
+  /* ---------- 法的に意味のある施設 ---------- */
+  const TILE_M = 10; // 距離表示用：1マス ≒ 10m とみなす
+  const FAC_OBJS = {};      // 施設 → オブジェクト一覧
+  let selectedFac = null, showPins = true;
+  const pinEls = {}, facBtns = {};
+  const center = o => [o.x + o.w / 2, o.y + o.d / 2];
+  function initFacilities() {
+    OBJS.forEach(o => { if (o.fac === 'school2') o.fac = 'school'; else if (o.fac) (FAC_OBJS[o.fac] = FAC_OBJS[o.fac] || []).push(o); });
+  }
+  // 風俗営業等から最も近い保護対象施設
+  const siteOf = o => o.site || { x: o.x, y: o.y, w: o.w, d: o.d };
+  function rectGap(a, b) { // 2つの矩形のすき間（a の最寄り点, b の最寄り点, 距離）
+    const ax = Math.max(a.x, Math.min(b.x + b.w, a.x + a.w)), bx = Math.max(b.x, Math.min(ax, b.x + b.w));
+    const ay = Math.max(a.y, Math.min(b.y + b.d, a.y + a.d)), by = Math.max(b.y, Math.min(ay, b.y + b.d));
+    const pa = [Math.max(a.x, Math.min(bx, a.x + a.w)), Math.max(a.y, Math.min(by, a.y + a.d))];
+    return { pa, pb: [bx, by], d: Math.hypot(pa[0] - bx, pa[1] - by) };
+  }
+  function nearestProtected(o) {
+    let best = null;
+    Object.keys(FACILITIES).filter(f => FACILITIES[f].protected).forEach(f => (FAC_OBJS[f] || []).forEach(p => {
+      const g = rectGap(o, siteOf(p)), d = g.d * TILE_M;
+      if (!best || d < best.d) best = { d, f, o: p, pa: g.pa, pb: g.pb };
+    }));
+    return best;
+  }
+  function facAnchor(f) {
+    const o = FAC_OBJS[f][0], [cx, cy] = center(o);
+    return toScreen(...W(cx, cy, Math.min(o.ht, 40)));
+  }
+  function buildFacilities() {
+    const list = document.getElementById('facilities');
+    Object.entries(FACILITIES).forEach(([f, F]) => {
+      if (!FAC_OBJS[f]) return;
+      const pin = document.createElement('button');
+      pin.type = 'button'; pin.className = 'pin'; pin.textContent = F.icon;
+      pin.style.setProperty('--fc', F.color);
+      pin.setAttribute('aria-label', F.name); pin.title = F.name;
+      pin.addEventListener('click', () => selectFac(selectedFac === f ? null : f, pin));
+      pin.dataset.f = f; tagsEl.appendChild(pin); pinEls[f] = pin;
+      const b = document.createElement('button');
+      b.type = 'button'; b.style.setProperty('--fc', F.color); b.setAttribute('aria-pressed', 'false');
+      b.innerHTML = `<span class="ficon">${F.icon}</span><span>${F.name}</span>`;
+      b.addEventListener('click', () => { selectFac(selectedFac === f ? null : f, b); if (selectedFac) ensureVisibleAt(facAnchor(f)); });
+      list.appendChild(b); facBtns[f] = b;
+    });
+  }
+  function syncFacButtons() {
+    Object.entries(facBtns).forEach(([k, b]) => { b.classList.toggle('on', k === selectedFac); b.setAttribute('aria-pressed', String(k === selectedFac)); });
+    Object.entries(pinEls).forEach(([k, p]) => { p.classList.toggle('on', k === selectedFac); p.setAttribute('aria-pressed', String(k === selectedFac)); });
+  }
+  function renderFacCard(f) {
+    const F = FACILITIES[f], objs = FAC_OBJS[f];
+    const zonesHere = [...new Set(objs.map(o => o.zone))];
+    let dist = '';
+    if (F.adult) {
+      const n = objs.map(nearestProtected).filter(Boolean).sort((a, b) => a.d - b.d)[0];
+      if (n) dist = `<p class="dist">このジオラマで最も近い保護対象施設（${FACILITIES[n.f].name}）の敷地まで <b>約${Math.round(n.d / 10) * 10}m</b>（1マス≒10mとして概算）。地図の点線は保護対象施設の敷地から100mの範囲です（実際の距離は条例で決まり、100〜200mなど地域で異なります）。</p>`;
+    } else if (F.protected) {
+      dist = `<p class="dist">地図の点線は、この施設の敷地から100mの範囲の例です。条例で定める距離（地域により異なる）の中では、風俗営業やパチンコ店は営業できません。</p>`;
+    }
+    card.style.setProperty('--zc', F.color);
+    card.innerHTML = `
+      <header>
+        <span class="group">施設</span>
+        <h3 id="cardTitle" tabindex="-1"><span class="ficon big">${F.icon}</span>${esc(F.name)}</h3>
+        <button class="close" type="button" aria-label="閉じる">×</button>
+      </header>
+      <section><h4>建てられる用途地域（地図にも色で表示）</h4>
+        <div class="matrix">${ZONE_ORDER.map((z, i) => { const m = F.matrix[i]; return `<span class="m m${'○▲×'.indexOf(m)}" title="${ZONES[z].name}：${MARK_LABEL[m]}"><i style="background:${ZONES[z].color}"></i>${ZONES[z].short}<b>${m}</b></span>`; }).join('')}</div>
+        <p class="note-s">○ 建てられる　▲ 規模などの条件付きで建てられる　× 建てられない${F.adult ? '<br>※建築基準法で建てられても、風営法の条例で住居系の地域や保護対象施設の近くでは営業できないことが多く、建築と営業の可否は別に判断されます。' : ''}</p>
+      </section>
+      ${dist}
+      <section><h4>ポイント</h4><ul>${F.points.map(t => `<li>${esc(t)}</li>`).join('')}</ul></section>
+      <section><h4>関係する法律</h4><div class="chips">${F.laws.map(l => `<span class="chip law">${esc(l)}</span>`).join('')}</div></section>
+      <section class="neighbors"><h4>このジオラマで置いている地域</h4><div class="chips">${zonesHere.map(n => `<button type="button" data-z="${n}"><i style="background:${ZONES[n].color}"></i>${ZONES[n].short}</button>`).join('')}</div></section>`;
+    card.querySelector('.close').addEventListener('click', () => selectFac(null));
+    card.querySelectorAll('[data-z]').forEach(b => b.addEventListener('click', () => { select(b.dataset.z, legendBtns[b.dataset.z]); ensureVisible(b.dataset.z); }));
+    card.scrollTop = 0;
+  }
+  function selectFac(f, from) {
+    const hadFocusInCard = card.contains(document.activeElement);
+    selectedFac = f || null;
+    if (selectedFac) {
+      selected = null;
+      Object.values(legendBtns).forEach(b => { b.classList.remove('on'); b.setAttribute('aria-pressed', 'false'); });
+    }
+    syncFacButtons();
+    statusEl.textContent = selectedFac ? `${FACILITIES[selectedFac].name}を表示中` : '';
+    if (selectedFac) {
+      card.hidden = false;
+      renderFacCard(selectedFac);
+      returnFocus = (from && from.offsetParent !== null) ? from : facBtns[selectedFac];
+      if (from && (from.matches(':focus-visible') || hadFocusInCard)) card.querySelector('#cardTitle').focus({ preventScroll: true });
+      if (VW < 860) ensureVisibleAt(facAnchor(selectedFac));
+    } else if (!selected) {
+      card.hidden = true;
+      if (hadFocusInCard && returnFocus && document.contains(returnFocus)) (returnFocus.offsetParent !== null ? returnFocus : (returnFocus.closest('.pin') ? (facBtns[returnFocus.dataset.f] || legendBtns.A) : (legendBtns[returnFocus.dataset.z] || legendBtns.A))).focus({ preventScroll: true });
+    }
+  }
+  function ensureVisibleAt(p) {
+    if (VW < 860) { cam.x += VW / 2 - p[0]; cam.y += Math.max(130, VH * 0.32) - p[1]; return; }
+    if (p[0] < 40 || p[0] > VW - 40 || p[1] < 60 || p[1] > VH - 40) { cam.x += VW / 2 - p[0]; cam.y += VH / 2 - p[1]; }
+  }
+  // 地図上の表示：建てられる地域の色分けと、保護対象施設から100mの円
+  const MARK_COL = ['rgba(56,161,105,.42)', 'rgba(236,201,75,.5)', 'rgba(229,62,62,.32)'];
+  function drawFacOverlay(c, f) {
+    const F = FACILITIES[f];
+    for (let by = 0; by < ROWS; by++) for (let bx = 0; bx < COLS; bx++) {
+      const z = LAYOUT[by][bx], m = '○▲×'.indexOf(F.matrix[ZONE_ORDER.indexOf(z)]);
+      const x0 = bx * PITCH + 1, y0 = by * PITCH + 1;
+      poly(c, qT(x0, y0, x0 + 4, y0 + 4, 0), MARK_COL[m]);
+    }
+    // ×・▲の街区には記号も重ねて、色だけに頼らない
+    for (let by = 0; by < ROWS; by++) for (let bx = 0; bx < COLS; bx++) {
+      const mk = F.matrix[ZONE_ORDER.indexOf(LAYOUT[by][bx])];
+      if (mk === '○') continue;
+      const p = W(bx * PITCH + 3, by * PITCH + 3, 0);
+      c.font = 'bold 14px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.lineWidth = 3; c.strokeStyle = 'rgba(255,255,255,.85)'; c.strokeText(mk, p[0], p[1]);
+      c.fillStyle = mk === '×' ? '#9b2c2c' : '#8a6500'; c.fillText(mk, p[0], p[1]);
+    }
+    if (F.adult || F.protected) {
+      const r = 100 / TILE_M;
+      Object.keys(FACILITIES).filter(k => FACILITIES[k].protected).forEach(k => (FAC_OBJS[k] || []).forEach(o => {
+        const st = siteOf(o), pts = [];
+        const corners = [[st.x + st.w, st.y + st.d, 0], [st.x, st.y + st.d, Math.PI / 2], [st.x, st.y, Math.PI], [st.x + st.w, st.y, Math.PI * 1.5]];
+        corners.forEach(([cx, cy, a0]) => { for (let i = 0; i <= 8; i++) { const a = a0 + i / 8 * Math.PI / 2; pts.push(W(cx + Math.cos(a) * r, cy + Math.sin(a) * r, 0)); } });
+        poly(c, pts, 'rgba(214,51,108,.10)');
+        c.save(); c.setLineDash([5, 4]); poly(c, pts, null, '#d6336c', 1.4); c.restore();
+        poly(c, qT(st.x, st.y, st.x + st.w, st.y + st.d, 0), null, '#d6336c', 1.2);
+      }));
+      if (F.adult) (FAC_OBJS[f] || []).forEach(o => {
+        const n = nearestProtected(o); if (!n) return;
+        const a = W(...n.pa, 0), b = W(...n.pb, 0);
+        line(c, a, b, '#fff', 3.5); line(c, a, b, '#d6336c', 1.6);
+        const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], label = `約${Math.round(n.d / 10) * 10}m`;
+        c.font = 'bold 11px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.lineWidth = 3; c.strokeStyle = '#fff'; c.strokeText(label, m[0], m[1] - 8); c.fillStyle = '#9f1f55'; c.fillText(label, m[0], m[1] - 8);
+      });
+    }
   }
   function ensureVisible(z) {
     const r = REP[z], p = toScreen(...W(r.x, r.y, 0));
-    if (VW < 860) { cam.x += VW / 2 - p[0]; cam.y += VH * 0.2 - p[1]; return; } // スマホはカードの上に地点を出す
+    if (VW < 860) { cam.x += VW / 2 - p[0]; cam.y += Math.max(110, VH * 0.3) - p[1]; return; } // スマホはカードの上に地点を出す
     if (p[0] < 40 || p[0] > VW - 40 || p[1] < 60 || p[1] > VH - 40) { cam.x += VW / 2 - p[0]; cam.y += VH / 2 - p[1]; }
   }
 
-  function updateOverlay(t) {
+  let lastSvg = '';
+  let tagW = {}; // ラベルの幅（文字数で決まるので一度だけ測る。フォント読み込み後に測り直す）
+  if (document.fonts) document.fonts.ready.then(() => { tagW = {}; }), document.fonts.addEventListener && document.fonts.addEventListener('loadingdone', () => { tagW = {}; });
+  function updateOverlay() {
     // ラベル
-    ZONE_ORDER.forEach(z => {
+    // ラベルが近いときは上にずらして重ならないようにする
+    const pts = ZONE_ORDER.map(z => { const r = REP[z]; const [sx, sy] = toScreen(...W(r.x, r.y, 0)); return { z, sx, sy, h: 30 }; });
+    const placed = [];
+    pts.slice().sort((a, b) => b.sy - a.sy).forEach(p => {
+      const w = 34 + ZONES[p.z].short.length * 11;
+      let guard = 0;
+      while (guard++ < 6 && placed.some(q => Math.abs(q.sx - p.sx) < (q.w + w) / 2 + 4 && Math.abs((q.sy - q.h) - (p.sy - p.h)) < 24)) p.h += 24;
+      p.w = w; placed.push(p);
+    });
+    let svg = '';
+    pts.forEach(({ z, sx, sy, h }) => {
       const el = tagEls[z];
       if (!showTags) { el.style.display = 'none'; return; }
       el.style.display = '';
-      const r = REP[z];
-      const [sx, sy] = toScreen(...W(r.x, r.y, 0));
-      el.style.left = sx + 'px'; el.style.top = (sy - 30) + 'px';
-      el.classList.toggle('dim', !!selected && z !== selected);
+      el.style.left = sx + 'px'; el.style.top = (sy - h) + 'px';
+      el.classList.toggle('dim', (!!selected && z !== selected) || !!selectedFac);
+      const op = (selected && z !== selected) || selectedFac ? 0.3 : 0.9;
+      svg += `<line x1="${sx}" y1="${sy}" x2="${sx}" y2="${sy - h}" stroke="${ZONES[z].color}" stroke-width="2" opacity="${op}"/><circle cx="${sx}" cy="${sy}" r="3" fill="#fff" stroke="${ZONES[z].color}" stroke-width="2" opacity="${op}"/>`;
     });
-    let svg = '';
-    if (showTags) ZONE_ORDER.forEach(z => {
-      const r = REP[z]; const [sx, sy] = toScreen(...W(r.x, r.y, 0));
-      const op = selected && z !== selected ? 0.3 : 0.9;
-      svg += `<line x1="${sx}" y1="${sy}" x2="${sx}" y2="${sy - 30}" stroke="${ZONES[z].color}" stroke-width="2" opacity="${op}"/><circle cx="${sx}" cy="${sy}" r="3" fill="#fff" stroke="${ZONES[z].color}" stroke-width="2" opacity="${op}"/>`;
+    // 施設のピン（地域ラベルと重なるときは横にずらし、細い線で元の位置とつなぐ）
+    const tagRects = showTags ? pts.map(({ z, sx, sy, h }) => { const w = tagW[z] || (tagW[z] = tagEls[z].offsetWidth) || 60; return { l: sx - w / 2 - 3, r: sx + w / 2 + 3, t: sy - h - 29, b: sy - h + 3 }; }) : [];
+    const PIN = VW < 860 ? 28 : 24, pinRects = [];
+    Object.entries(pinEls).forEach(([f, el]) => {
+      if (!showPins) { el.style.display = 'none'; return; }
+      el.style.display = '';
+      const [ax, ay] = facAnchor(f);
+      const onStage = (x, y) => x - PIN / 2 >= 0 && x + PIN / 2 <= VW && y - 8 - PIN >= 0 && y - 8 <= VH;
+      const hit = (x, y) => tagRects.some(t => x + PIN / 2 > t.l && x - PIN / 2 < t.r && y - 8 > t.t && y - 8 - PIN < t.b) ||
+        pinRects.some(([px, py]) => Math.abs(px - x) < PIN + 2 && Math.abs(py - y) < PIN + 2);
+      let sx = ax, sy = ay;
+      const bounded = onStage(ax, ay); // 画面外の施設は画面内に引き込まない
+      if (hit(ax, ay)) {
+        search: for (const dy of [0, -16, 16, -32, 32]) for (let dx = 0; dx <= 160; dx += 8) for (const x of dx ? [ax - dx, ax + dx] : [ax]) {
+          if ((dx || dy) && (!bounded || onStage(x, ay + dy)) && !hit(x, ay + dy)) { sx = x; sy = ay + dy; break search; }
+        }
+      }
+      pinRects.push([sx, sy]);
+      if (sx !== ax || sy !== ay) svg += `<line x1="${ax}" y1="${ay}" x2="${sx}" y2="${sy - 8 - PIN / 2}" stroke="${FACILITIES[f].color}" stroke-width="1.5" opacity="${(selected || (selectedFac && f !== selectedFac)) ? 0.3 : 0.8}"/>`;
+      el.style.left = sx + 'px'; el.style.top = (sy - 8) + 'px';
+      el.classList.toggle('dim', (!!selectedFac && f !== selectedFac) || !!selected);
     });
     // 選択中のリーダーライン
-    if (selected && !card.hidden) {
-      const z = selected, col = ZONES[z].color;
-      const r = REP[z]; const [px, py] = toScreen(...W(r.x, r.y, 0));
+    if ((selected || selectedFac) && !card.hidden) {
+      const col = selected ? ZONES[selected].color : FACILITIES[selectedFac].color;
+      let px, py;
+      if (selected) { const r = REP[selected]; [px, py] = toScreen(...W(r.x, r.y, 0)); }
+      else [px, py] = facAnchor(selectedFac);
       const narrow = VW < 860;
       let ax, ay, d;
       if (narrow) {
+        card.style.maxHeight = ''; // PC幅で付けた高さ上限を外し、スマホ用CSS（50%）を効かせる
         const cr = card.getBoundingClientRect(), sr = stage.getBoundingClientRect();
         ax = Math.max(cr.left - sr.left + 20, Math.min(cr.right - sr.left - 20, px)); ay = cr.top - sr.top;
         d = `M${px},${py} L${ax},${ay}`;
       } else {
+        card.style.maxHeight = (VH - 80) + 'px';
         const cw = card.offsetWidth, ch = card.offsetHeight;
-        const left = px > VW / 2;
+        // 施設カードは、地図上の100mの円（保護対象施設）を隠さない側に置く
+        let refX = px;
+        if (selectedFac && (FACILITIES[selectedFac].adult || FACILITIES[selectedFac].protected)) {
+          const ps = Object.keys(FACILITIES).filter(k => FACILITIES[k].protected).flatMap(k => FAC_OBJS[k] || []).map(o => toScreen(...W(...center(o), 0))[0]);
+          if (ps.length) refX = (px + ps.reduce((a, b) => a + b, 0) / ps.length) / 2;
+        }
+        const left = refX > VW / 2;
         const cx = left ? 16 : VW - cw - 16;
         const cy = Math.max(64, Math.min(VH - ch - 16, py - ch / 2 - 40));
         card.style.left = cx + 'px'; card.style.top = cy + 'px';
@@ -1200,23 +1539,26 @@
         const ex = left ? ax + 36 : ax - 36;
         d = `M${px},${py} L${ex},${ay} L${ax},${ay}`;
       }
-      const pulse = 6 + Math.sin(t * 4) * 2;
+      const pulse = 6 + Math.sin(simT * 4) * 2;
       svg += `<path d="${d}" fill="none" stroke="#fff" stroke-width="5" stroke-linejoin="round" opacity=".85"/>`;
       svg += `<path d="${d}" fill="none" stroke="${col}" stroke-width="2.4" stroke-linejoin="round"/>`;
       svg += `<circle cx="${px}" cy="${py}" r="${pulse + 4}" fill="none" stroke="${col}" stroke-width="2" opacity=".5"/>`;
       svg += `<circle cx="${px}" cy="${py}" r="5" fill="${col}" stroke="#fff" stroke-width="2"/>`;
       svg += `<circle cx="${ax}" cy="${ay}" r="3.5" fill="${col}"/>`;
     }
-    overlay.innerHTML = svg;
+    if (svg !== lastSvg) { overlay.innerHTML = svg; lastSvg = svg; }
   }
 
   document.getElementById('btnColor').addEventListener('click', e => { strongColor = !strongColor; e.currentTarget.setAttribute('aria-pressed', strongColor); });
-  document.getElementById('btnTags').addEventListener('click', e => { showTags = !showTags; e.currentTarget.setAttribute('aria-pressed', showTags); });
-  document.getElementById('btnPause').addEventListener('click', e => { paused = !paused; e.currentTarget.setAttribute('aria-pressed', paused); e.currentTarget.textContent = paused ? '再生' : '一時停止'; });
-  document.getElementById('btnZoomIn').addEventListener('click', () => zoomAt(1.25, VW / 2, VH / 2));
-  document.getElementById('btnZoomOut').addEventListener('click', () => zoomAt(0.8, VW / 2, VH / 2));
-  document.getElementById('btnFit').addEventListener('click', fit);
-  window.addEventListener('keydown', e => { if (e.key === 'Escape') select(null); });
+  document.getElementById('btnTags').addEventListener('click', e => { showTags = !showTags; if (!showTags && returnFocus && returnFocus.classList.contains('tag')) returnFocus = legendBtns[returnFocus.dataset.z] || returnFocus; e.currentTarget.setAttribute('aria-pressed', showTags); });
+  document.getElementById('btnXray').addEventListener('click', e => { xray = !xray; e.currentTarget.setAttribute('aria-pressed', xray); });
+  document.getElementById('btnPause').addEventListener('click', e => setPaused(!paused));
+  function setPaused(v) { paused = v; btnPause.textContent = paused ? '再生' : '一時停止'; btnPause.title = paused ? '動きを再開' : '動きを一時停止'; }
+  if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) setPaused(true);
+  document.getElementById('btnZoomIn').addEventListener('click', () => { userMoved = true; zoomAt(1.25, VW / 2, VH / 2); });
+  document.getElementById('btnZoomOut').addEventListener('click', () => { userMoved = true; zoomAt(0.8, VW / 2, VH / 2); });
+  document.getElementById('btnFit').addEventListener('click', () => { userMoved = false; fit(); });
+  window.addEventListener('keydown', e => { if (e.key === 'Escape') { if (selected) select(null); else if (selectedFac) selectFac(null); } });
 
   /* ============================================================
    * メインループ
@@ -1229,13 +1571,22 @@
       const x0 = bx * PITCH + 1, y0 = by * PITCH + 1;
       const q = qT(x0 - 0.1, y0 - 0.1, x0 + 4.1, y0 + 4.1, 0);
       if (!strokeOnly) poly(c, q, rgba(col, 0.45));
-      c.save(); c.setLineDash([4, 3]); c.lineDashOffset = -t * 12;
+      c.save(); c.setLineDash([4, 3]); c.lineDashOffset = -simT * 12;
       poly(c, q, null, strokeOnly ? rgba(col, 0.9) : '#fff', strokeOnly ? 1.5 : 2.2);
       c.restore();
       if (!strokeOnly) poly(c, q, null, col, 1);
     });
   }
 
+  const byDepth = (a, b) => a.band - b.band || a.key - b.key;
+  function mergeSorted(a, b) {
+    const out = new Array(a.length + b.length);
+    let i = 0, j = 0, k = 0;
+    while (i < a.length && j < b.length) out[k++] = byDepth(a[i], b[j]) <= 0 ? a[i++] : b[j++];
+    while (i < a.length) out[k++] = a[i++];
+    while (j < b.length) out[k++] = b[j++];
+    return out;
+  }
   let last = performance.now(), simT = 0;
   function frame(now) {
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
@@ -1262,6 +1613,7 @@
     }
     if (hovered && hovered !== selected) drawSelection(ctx, hovered, t, true);
     if (selected) drawSelection(ctx, selected, t, false);
+    if (selectedFac) drawFacOverlay(ctx, selectedFac);
 
     // 描画リスト
     const dyn = [];
@@ -1270,14 +1622,16 @@
     trainCars().forEach(b => dyn.push({ key: b.key, band: 1, tr: b }));
     dyn.push({ key: 48.6 + ship.y, band: ship.y < RAIL_Y ? 0 : 2, ship: true });
     dyn.push({ key: 1e6, band: 1, gates: true });
-    sorted = OBJS.concat(dyn).sort((a, b) => a.band - b.band || a.key - b.key);
+    dyn.sort(byDepth);
+    sorted = mergeSorted(OBJS, dyn);
 
     for (const o of sorted) {
       if (o.cv) {
-        const dim = selected && o.zone !== selected;
-        if (dim) ctx.globalAlpha = 0.32;
+        const dimmed = selected ? o.zone !== selected : selectedFac ? o.fac !== selectedFac : false;
+        const a = (dimmed ? 0.32 : 1) * (xray && TALL.has(o.kind) && !(selectedFac && o.fac === selectedFac) ? 0.22 : 1);
+        if (a < 1) ctx.globalAlpha = a;
         ctx.drawImage(o.cv, o.sx, o.sy, o.sw, o.sh);
-        if (dim) ctx.globalAlpha = 1;
+        if (a < 1) ctx.globalAlpha = 1;
       } else if (o.v) drawVehicle(ctx, o.v);
       else if (o.p) drawPerson(ctx, o.p, simT);
       else if (o.tr) drawTrainCar(ctx, o.tr);
@@ -1290,7 +1644,7 @@
       ctx.beginPath(); ctx.arc(p[0], p[1], s.r, 0, Math.PI * 2);
       ctx.fillStyle = `rgba(235,235,235,${selected && s.zone !== selected ? a * 0.4 : a})`; ctx.fill();
     }
-    updateOverlay(t);
+    updateOverlay();
     requestAnimationFrame(frame);
   }
 
@@ -1299,13 +1653,22 @@
    * ============================================================ */
   generate();
   OBJS.forEach(bake);
+  OBJS.sort((a, b) => a.band - b.band || a.key - b.key);
   groundNatural = renderGround(false);
   groundStrong = renderGround(true);
-  initRoads(); initAgents(); initZoneInfo();
-  buildLegend(); buildChecks(); buildTags();
+  initRoads(); initAgents(); initZoneInfo(); initFacilities();
+  buildLegend(); buildChecks(); buildTags(); buildFacilities();
+  document.getElementById('btnPins').addEventListener('click', e => { showPins = !showPins; if (!showPins && returnFocus && returnFocus.classList.contains('pin')) returnFocus = facBtns[returnFocus.dataset.f] || returnFocus; e.currentTarget.setAttribute('aria-pressed', showPins); });
   resize(); fit();
-  window.addEventListener('resize', () => { resize(); fit(); });
+  // アドレスバーの出入りなど高さだけの変化では視点を保つ。幅が変わったか未操作なら全体表示し直す
+  window.addEventListener('resize', () => {
+    const pw = VW, ph = VH;
+    const [cx, cy] = toWorld(pw / 2, ph / 2);
+    resize();
+    if (!userMoved || Math.abs(VW - pw) > 40) { fit(); if (selected) ensureVisible(selected); }
+    else { cam.x += VW / 2 - toScreen(cx, cy)[0]; cam.y += VH / 2 - toScreen(cx, cy)[1]; }
+  });
   // 動作確認用
-  window.__diorama = { select, ZONES, LAYOUT, neighborsOf, cam, fit };
+  window.__diorama = { FAC_OBJS, nearestProtected, selectFac, facAnchor, get selectedFac() { return selectedFac; }, pickAt, get paused() { return paused; }, get cam() { return { ...cam }; }, select, ZONES, LAYOUT, neighborsOf, fit, pickZone, toScreen, W, REP, ZBLOCKS, SIGN_STATS, setXray(v) { xray = v; }, get selected() { return selected; } };
   requestAnimationFrame(frame);
 })();
