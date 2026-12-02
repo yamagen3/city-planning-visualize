@@ -1122,7 +1122,7 @@
         b.addEventListener('click', () => { select(selected === z ? null : z, b); if (selected) ensureVisible(z); });
         const hv = on => () => { hovered = on ? z : (hovered === z ? null : hovered); };
         b.addEventListener('mouseenter', hv(true)); b.addEventListener('mouseleave', hv(false));
-        b.addEventListener('focus', hv(true)); b.addEventListener('blur', hv(false));
+        b.addEventListener('focus', () => { if (b.matches(':focus-visible')) hv(true)(); }); b.addEventListener('blur', hv(false));
         legend.appendChild(b); legendBtns[z] = b;
       });
     });
@@ -1150,7 +1150,7 @@
       t.title = ZONES[z].name;
       t.setAttribute('aria-label', ZONES[z].name);
       t.addEventListener('click', () => select(selected === z ? null : z, t));
-      t.addEventListener('focus', () => { hovered = z; }); t.addEventListener('blur', () => { if (hovered === z) hovered = null; });
+      t.addEventListener('focus', () => { if (t.matches(':focus-visible')) hovered = z; }); t.addEventListener('blur', () => { if (hovered === z) hovered = null; });
       tagsEl.appendChild(t); tagEls[z] = t;
     });
   }
@@ -1182,7 +1182,7 @@
     let edge = `M${X(road)},${Y(0)}`, pen = true;
     for (let d = road; d <= road + site + 0.01; d += 0.5) {
       const h = lim(d), top = h >= maxH - 0.01;
-      edge += `${top ? ' M' : (pen ? ' L' : ' M')}${X(d)},${Y(h)}`; pen = !top;
+      edge += `${(top && !pen) ? ' M' : ' L'}${X(d)},${Y(h)}`; pen = !top;
     }
     edge += ` L${X(road + site)},${Y(0)}`;
     const notes = [];
@@ -1197,7 +1197,7 @@
     return `<figure class="section"><svg viewBox="0 0 ${Wd} ${Hd}" overflow="hidden" role="img" aria-label="${ZONES[z].short}の高さ制限の断面イメージ">
       <path d="${env}" fill="${rgba(col, 0.35)}" stroke="none"/>
       <path d="${edge}" fill="none" stroke="${col}" stroke-width="1.5"/>
-      ${[10, 20].map(h => `<line x1="${x0 - 4}" y1="${Y(h)}" x2="${Wd - 4}" y2="${Y(h)}" stroke="#ccd3db" stroke-width=".5"/><text x="${x0 + 1}" y="${Y(h) - 2}" class="tick">${h}m</text>`).join('')}
+      ${[10, 20].map(h => `<line x1="${x0 - 4}" y1="${Y(h)}" x2="${X(road + site)}" y2="${Y(h)}" stroke="#ccd3db" stroke-width=".5"/><text x="${x0 + 1}" y="${Y(h) - 2}" class="tick">${h}m</text>`).join('')}
 
       ${lines.join('')}
       <line x1="4" y1="${g}" x2="${Wd - 4}" y2="${g}" stroke="#555"/>

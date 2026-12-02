@@ -20,3 +20,6 @@ time	phase	decision	reason	evidence	result
 2026-12-02T03:30Z	round3	準住居の「違い」と工場の制限を修正（二住は車庫300㎡・作業場50㎡まで）、田園住居の農地許可の表現を修正	Opus・Sonnet	別表第二(へ)(と)、都市計画法52条	kept
 2026-12-02T03:30Z	round3	フォーカスの戻り先を修正、ラベルのフォーカスで地域を強調、検証のリサイズ判定を画面中央の位置で比較するよう強化	Opus・Sonnet・Haiku	verify pass	kept
 2026-12-02T03:30Z	round3	保留: ラベルの段ずらしのちらつき対策（Sonnet P3）	見た目の微調整で効果が小さい	-	backlog
+2026-12-02T03:50Z	review3	3モデル再レビュー（ラウンド4）。3モデルとも「NO ACTIONABLE FINDINGS」	終了条件を満たした	verify pass（各モデルが個別に実行）	stop
+2026-12-02T03:55Z	round4	小さな指摘（P3）だけ反映: タップ後にホバー枠が残る問題、断面図の輪郭の切れ目、準防火地域の建ぺい率緩和、目盛り線と文字の重なり	Opus・Sonnet・HaikuのP3	verify pass	kept
+2026-12-02T03:55Z	round4	保留: スマホのカード折りたたみ、ラベルのちらつき対策、ホバーとフォーカスの状態分離	効果が小さい／設計変更が必要	-	backlog
