@@ -24,6 +24,11 @@
       <svg id="overlay" aria-hidden="true"></svg>
       <div id="tags"></div>
       <div id="hover" class="hovertip" hidden></div>
+      <div id="moveBar" class="movebar" hidden role="region" aria-label="移動モード">
+        <p><b>移動モード（試験的）</b>：区画をドラッグして別の区画と入れ替えられます<span class="sub">（2つの区画を順にタップしても入れ替わります）</span></p>
+        <button type="button" id="btnReset">元に戻す（リセット）</button>
+        <p id="moveWarn" class="mwarn" hidden></p>
+      </div>
       <article id="card" class="card" hidden role="region" aria-labelledby="cardTitle"></article>
       <p id="status" class="sr-only" aria-live="polite"></p>
 
@@ -31,8 +36,9 @@
         <button type="button" id="btnColor" aria-pressed="false" title="用途地域の色分けを強調">色分け</button>
         <button type="button" id="btnTags" aria-pressed="true" title="地域名ラベルの表示">ラベル</button>
         <button type="button" id="btnPins" aria-pressed="true" title="法的に意味のある施設のアイコンを表示">施設</button>
-        <button type="button" id="btnXray" aria-pressed="false" title="中高層の建物を半透明にして、奥の街区を選びやすくする">建物を透かす</button>
+        <button type="button" id="btnXray" aria-pressed="false" title="中高層の建物を半透明にして、奥の街区を選びやすくする"><span class="long">建物を</span>透かす</button>
         <button type="button" id="btnPause" title="動きを一時停止">一時停止</button>
+        <button type="button" id="btnMove" aria-pressed="false" aria-label="移動モード（試験的）" title="区画をドラッグして入れ替える（試験的な機能）">移動<span class="long">モード</span><span class="badge" aria-hidden="true">試験的</span></button>
         <span class="sep"></span>
         <button type="button" id="btnZoomIn" title="拡大" aria-label="拡大">＋</button>
         <button type="button" id="btnZoomOut" title="縮小" aria-label="縮小">−</button>

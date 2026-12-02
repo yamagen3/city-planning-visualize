@@ -1,7 +1,8 @@
 // ジオラマの動作確認スクリプト（Playwright）
 // 使い方: node tools/verify.js [出力ディレクトリ]
 // 合格条件: コンソールエラーなし／隣接チェック全件OK／看板のはみ出しなし／
-//           全地域のカードが画面内に収まりリーダーラインの起点が隠れない／各街区の地面の20%以上がクリックでその地域になる
+//           全地域のカードが画面内に収まりリーダーラインの起点が隠れない／各街区の地面の20%以上がクリックでその地域になる／
+//           移動モードで不適切な入れ替えをすると警告が出て、リセットで元に戻る
 const path = require('path');
 const fs = require('fs');
 const { chromium } = require('playwright');
@@ -53,6 +54,40 @@ function collectClickable() {
     r.minClickableXray = Math.min(...Object.values(r.clickableXray).flat().filter(v => v !== null));
     await p.evaluate(() => window.__diorama.setXray(false));
     await p.screenshot({ path: path.join(out, `${name}.png`) });
+    // 区画の移動モード（試験的）：不適切な入れ替えで警告が出て、リセットで元に戻ること
+    await p.click('#btnMove');
+    r.move = await p.evaluate(() => {
+      const D = window.__diorama, o = {};
+      const checks = () => [...document.querySelectorAll('#checks li')].map(l => l.innerText);
+      const layout = () => D.LAYOUT.map(row => row.join('')).join('/');
+      const orig = layout();
+      o.on = D.moveMode && document.getElementById('btnMove').getAttribute('aria-pressed') === 'true' && !document.getElementById('moveBar').hidden;
+      o.hudOverflow = (h => h.scrollWidth > h.clientWidth + 1)(document.querySelector('.hud'));
+      D.swapBlocks([0, 2], [7, 2]); // 一低層を工業の隣へ
+      o.badAfterSwap = checks().some(t => t.includes('✗'));
+      o.redBlocks = D.BAD_BLOCKS.size;
+      o.bannerWarn = !document.getElementById('moveWarn').hidden;
+      D.swapBlocks([1, 3], [6, 1]); // 小学校の区画をキャバレーの隣へ
+      o.facWarn = D.warnings.some(w => w.includes('キャバレー'));
+      o.layoutChanged = layout() !== orig;
+      return o;
+    });
+    await p.waitForTimeout(200);
+    await p.screenshot({ path: path.join(out, name === 'desktop' ? 'move-warning.png' : 'move-mobile.png') });
+    Object.assign(r.move, await p.evaluate(() => {
+      const D = window.__diorama, o = {};
+      const orig = D.LAYOUT.map(row => row.join('')).join('/');
+      D.resetLayout();
+      o.resetAllOk = [...document.querySelectorAll('#checks li')].every(l => l.innerText.includes('✓'));
+      o.resetWarnings = D.warnings.length + D.BAD_BLOCKS.size;
+      o.resetLayout = D.LAYOUT.map(row => row.join('')).join('/') === 'HHBCEIKLM/HABCFJKLM/AABDGJJKL/AACDGJIKL/ABCEFIEKM/ABCEEFEKM' && orig !== 'HHBCEIKLM/HABCFJKLM/AABDGJJKL/AACDGJIKL/ABCEFIEKM/ABCEEFEKM';
+      o.resetSignsOk = D.SIGN_STATS.length > 0 && !D.SIGN_STATS.some(x => x.overflow > 0.5);
+      D.setMoveMode(false);
+      o.off = !D.moveMode && document.getElementById('moveBar').hidden;
+      return o;
+    }));
+    r.move.pass = r.move.on && !r.move.hudOverflow && r.move.badAfterSwap && r.move.redBlocks > 0 && r.move.bannerWarn && r.move.facWarn && r.move.layoutChanged &&
+      r.move.resetAllOk && r.move.resetWarnings === 0 && r.move.resetLayout && r.move.resetSignsOk && r.move.off;
     const cards = [];
     const n = await p.$$eval('#legend button', bs => bs.length);
     for (let i = 0; i < n; i++) {
@@ -161,7 +196,7 @@ function collectClickable() {
   report.pass = !report.errors.length && Object.values(report.viewports).every(v =>
     v.adjacencyOk && !v.signs.overflow.length && !v.cardProblems.length && v.minZoneClickable >= 90 && v.minClickableXray >= 95 &&
     v.a11y.pressed === 1 && v.a11y.tagsAreButtons && v.a11y.sectionSvg && v.a11y.diff && v.a11y.focusOnTitle && v.a11y.focusReturned && v.keepsViewOnResize &&
-    v.facilities.count > 0 && !v.facilities.mismatch.length && !v.facilities.tooClose.length && !v.facilities.cardProblems.length && !v.facilities.badMatrix.length && !v.hudOverflow && !v.pinOverlap.length) &&
+    v.facilities.count > 0 && !v.facilities.mismatch.length && !v.facilities.tooClose.length && !v.facilities.cardProblems.length && !v.facilities.badMatrix.length && !v.hudOverflow && !v.pinOverlap.length && v.move.pass) &&
     report.reducedMotionPaused;
   console.log(JSON.stringify(report, null, 1));
   process.exit(report.pass ? 0 : 1);
