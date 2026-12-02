@@ -30,6 +30,7 @@
       <div class="hud" role="toolbar" aria-label="表示の切り替え">
         <button type="button" id="btnColor" aria-pressed="false" title="用途地域の色分けを強調">色分け</button>
         <button type="button" id="btnTags" aria-pressed="true" title="地域名ラベルの表示">ラベル</button>
+        <button type="button" id="btnPins" aria-pressed="true" title="法的に意味のある施設のアイコンを表示">施設</button>
         <button type="button" id="btnXray" aria-pressed="false" title="中高層の建物を半透明にして、奥の街区を選びやすくする">建物を透かす</button>
         <button type="button" id="btnPause" title="動きを一時停止">一時停止</button>
         <span class="sep"></span>
@@ -44,6 +45,11 @@
       <section>
         <h2>用途地域を選ぶ</h2>
         <div id="legend" class="legend"></div>
+      </section>
+      <section>
+        <h2>法的に意味のある施設</h2>
+        <p class="body">学校・病院・保育所（風俗営業の距離制限で守られる施設）と、キャバレーやパチンコ店などの位置関係、施設ごとに建てられる用途地域を確認できます。</p>
+        <div id="facilities" class="legend facilities"></div>
       </section>
       <section>
         <h2>この街の組み立て方</h2>

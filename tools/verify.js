@@ -54,9 +54,9 @@ function collectClickable() {
     await p.evaluate(() => window.__diorama.setXray(false));
     await p.screenshot({ path: path.join(out, `${name}.png`) });
     const cards = [];
-    const n = await p.$$eval('.legend button', bs => bs.length);
+    const n = await p.$$eval('#legend button', bs => bs.length);
     for (let i = 0; i < n; i++) {
-      await p.locator('.legend button').nth(i).click();
+      await p.locator('#legend button').nth(i).click();
       await p.waitForTimeout(150);
       cards.push(await p.evaluate(() => {
         const D = window.__diorama, z = D.selected;
@@ -79,17 +79,17 @@ function collectClickable() {
     }
     // アクセシビリティ・操作性
     r.a11y = await p.evaluate(() => ({
-      pressed: document.querySelectorAll('.legend button[aria-pressed="true"]').length,
+      pressed: document.querySelectorAll('#legend button[aria-pressed="true"]').length,
       tagsAreButtons: [...document.querySelectorAll('#tags .tag')].every(t => t.tagName === 'BUTTON'),
       sectionSvg: !!document.querySelector('#card .section svg path'),
       diff: !!document.querySelector('#card .diff')
     }));
     await p.keyboard.press('Escape');
-    await p.locator('.legend button').nth(3).focus();
+    await p.locator('#legend button').nth(3).focus();
     await p.keyboard.press('Enter');
     r.a11y.focusOnTitle = await p.evaluate(() => document.activeElement && document.activeElement.id === 'cardTitle');
     await p.keyboard.press('Escape');
-    r.a11y.focusReturned = await p.evaluate(() => document.activeElement && document.activeElement.closest('.legend') !== null);
+    r.a11y.focusReturned = await p.evaluate(() => document.activeElement && document.activeElement.closest('#legend') !== null);
     // 高さだけのリサイズでは視点を保つ
     const box = await p.locator('#city').boundingBox();
     await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -104,6 +104,38 @@ function collectClickable() {
     const after = await centerWorld();
     r.keepsViewOnResize = Math.abs(before.zoom - after.zoom) < 1e-6 && Math.hypot(before.wx - after.wx, before.wy - after.wy) < 2;
     await p.setViewportSize(vp);
+    // 法的に意味のある施設：配置と建築可否の整合、風俗営業等と保護対象施設の距離、カード表示
+    r.facilities = await p.evaluate(() => {
+      const D = window.__diorama, out = { mismatch: [], tooClose: [], count: 0 };
+      for (const [f, objs] of Object.entries(D.FAC_OBJS)) {
+        const F = FACILITIES[f];
+        objs.forEach(o => {
+          out.count++;
+          if (F.matrix[ZONE_ORDER.indexOf(o.zone)] === '×') out.mismatch.push(`${F.name}@${o.zone}`);
+          if (F.adult) { const n = D.nearestProtected(o); if (n && n.d < 100) out.tooClose.push(`${F.name}→${FACILITIES[n.f].name} ${Math.round(n.d)}m`); }
+        });
+      }
+      return out;
+    });
+    const facN = await p.$$eval('#facilities button', bs => bs.length);
+    r.facilities.cardProblems = [];
+    for (let i = 0; i < facN; i++) {
+      await p.locator('#facilities button').nth(i).click();
+      await p.waitForTimeout(120);
+      const c = await p.evaluate(() => {
+        const D = window.__diorama, f = D.selectedFac;
+        const st = document.getElementById('stage').getBoundingClientRect();
+        const c = document.getElementById('card').getBoundingClientRect();
+        const [px, py] = D.facAnchor(f), ax = px + st.left, ay = py + st.top;
+        return { f, open: !document.getElementById('card').hidden && !!document.querySelector('#card .matrix'),
+          inside: c.left >= st.left - 1 && c.right <= st.right + 1 && c.top >= st.top - 1 && c.bottom <= st.bottom + 1,
+          pointVisible: px >= 0 && px <= st.width && py >= 0 && py <= st.height,
+          pointCovered: ax >= c.left && ax <= c.right && ay >= c.top && ay <= c.bottom };
+      });
+      if (!c.open || !c.inside || !c.pointVisible || c.pointCovered) r.facilities.cardProblems.push(c);
+      if (c.f === 'cabaret') await p.screenshot({ path: path.join(out, `${name}-cabaret.png`) });
+    }
+    await p.keyboard.press('Escape');
     r.cardProblems = cards.filter(c => !c.inside || !c.pointVisible || c.pointCovered || c.hudCovered || !c.leader);
     report.viewports[name] = r;
     await p.close();
@@ -117,7 +149,8 @@ function collectClickable() {
   await browser.close();
   report.pass = !report.errors.length && Object.values(report.viewports).every(v =>
     v.adjacencyOk && !v.signs.overflow.length && !v.cardProblems.length && v.minZoneClickable >= 90 && v.minClickableXray >= 60 &&
-    v.a11y.pressed === 1 && v.a11y.tagsAreButtons && v.a11y.sectionSvg && v.a11y.diff && v.a11y.focusOnTitle && v.a11y.focusReturned && v.keepsViewOnResize) &&
+    v.a11y.pressed === 1 && v.a11y.tagsAreButtons && v.a11y.sectionSvg && v.a11y.diff && v.a11y.focusOnTitle && v.a11y.focusReturned && v.keepsViewOnResize &&
+    v.facilities.count > 0 && !v.facilities.mismatch.length && !v.facilities.tooClose.length && !v.facilities.cardProblems.length) &&
     report.reducedMotionPaused;
   console.log(JSON.stringify(report, null, 1));
   process.exit(report.pass ? 0 : 1);
