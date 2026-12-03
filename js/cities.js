@@ -16,15 +16,15 @@
 /* ============================================================
  * 1. 都市データ
  * ============================================================ */
-// areas の単位は ha。0 は「指定なし」、null は「不明」（今回の5都市に null はなし）。
+// areas の単位は ha。0 は「出典の表に記載なし」、null は「不明」（今回の5都市に null はなし）。
 const CITIES = {
   sapporo: {
     id: 'sapporo', name: '札幌市', pref: '北海道',
     source: { label: '札幌市「用途地域」', url: 'https://www.city.sapporo.jp/keikaku/toshikei/02youto.html', date: '2025-03-07' },
-    sourceNote: '公式ページの表は容積率などの区分ごとに行が分かれており、数値は出典の表から集計しています。',
+    sourceNote: '密度区分ごとの面積を合計しています（数値は出典の表から集計）。',
     areas: { A: 8186, B: 475, H: 0, C: 1381, D: 2576, E: 4416.1, F: 495.0, G: 1156, I: 2652, J: 831, K: 2264, L: 364, M: 238 },
     total: 25034.1,
-    geo: { sea: null, industry: 'NE', station: '札幌', notes: ['都心は札幌駅・大通周辺。市の中心部は海に面していません（石狩湾は北西）。', '工業系は北東側（東区・白石区など）に多く、工業専用地域は小さめです。'] }
+    geo: { sea: null, industry: 'NE', station: '札幌', notes: ['都心は札幌駅・大通周辺です。', '市の中心部は海に面していません（石狩湾は北西です）。', '工業系は市の東部などに分布しています。'] }
   },
   yokohama: {
     id: 'yokohama', name: '横浜市', pref: '神奈川県',
@@ -32,31 +32,31 @@ const CITIES = {
     source2: { label: '割合の照合用（横浜市 基礎調査）', url: 'https://es.city.yokohama.lg.jp/business/bunyabetsu/kenchiku/toshikeikaku/yoko/sankou/kisocho02.files/0160_20230421.pdf', date: '2021-03' },
     areas: { A: 13702, B: 174, H: 0, C: 2682, D: 1765, E: 4618, F: 527, G: 1490, I: 1428, J: 1928, K: 1843, L: 1700, M: 1852 },
     total: 33709,
-    geo: { sea: 'E', industry: 'E', station: '横浜', notes: ['海は東〜南東（東京湾）で、港は山下・みなとみらい周辺。', '工業系は鶴見・金沢などの臨海部に多く、都心は横浜駅周辺です。'] }
+    geo: { sea: 'E', industry: 'E', station: '横浜', notes: ['海は東〜南東（東京湾）で、港は山下・みなとみらい周辺です。', '工業系は鶴見・金沢などの臨海部に多く分布しています。', '都心は横浜駅周辺です。'] }
   },
   nagoya: {
     id: 'nagoya', name: '名古屋市', pref: '愛知県',
     source: { label: '名古屋市 用途地域の変更計画書', url: 'https://www.city.nagoya.jp/_res/projects/default_project/_page_/001/025/959/1019youtochiiki_keikakusho.pdf', date: '日付の記載なし' },
     areas: { A: 4981, B: 88, H: 0, C: 1001, D: 1953, E: 7193, F: 3127, G: 314, I: 2558, J: 2287, K: 3553, L: 2555, M: 648 },
     total: 30258,
-    geo: { sea: 'E', industry: 'E', station: '名古屋', notes: ['港は南〜南西（名古屋港・伊勢湾）で、工業系は南〜南西の臨海部に多くあります。', '都心は名古屋駅・栄周辺です。'] }
+    geo: { sea: 'E', industry: 'E', station: '名古屋', notes: ['港は南〜南西（名古屋港・伊勢湾）にあります。', '工業系は南〜南西の臨海部に多く分布しています。', '都心は名古屋駅・栄周辺です。'] }
   },
   osaka: {
     id: 'osaka', name: '大阪市', pref: '大阪府',
     source: { label: '大阪市 令和8年度 用途地域の変更案（計画書）', url: 'https://www.city.osaka.lg.jp/toshikeikaku/cmsfiles/contents/0000685/685212/keikakuyouto.pdf', date: '2026年（令和8年度の変更案）' },
     source2: { label: '大阪市 変更案の資料', url: 'https://www.city.osaka.lg.jp/hodoshiryo/cmsfiles/contents/0000680/680926/260626_youto_siryo.pdf', date: '2026年' },
-    sourceNote: '数値は変更案の資料のものです。この計画には第一種・第二種低層住居専用地域と田園住居地域の指定がありません（指定なし）。',
+    sourceNote: '数値は変更案の資料のものです。この資料の表には第一種・第二種低層住居専用地域と田園住居地域の記載がありません。',
     areas: { A: 0, B: 0, H: 0, C: 359, D: 2045, E: 5271, F: 1201, G: 350, I: 579, J: 3777, K: 4642, L: 922, M: 1999 },
     total: 21145,
-    geo: { sea: 'E', industry: 'E', station: '大阪', notes: ['海は西（大阪湾）で、工業系は西〜南西の湾岸（此花・住之江・大正など）に多くあります。', '都心は梅田（大阪駅）と難波周辺です。'] }
+    geo: { sea: 'E', industry: 'E', station: '大阪', notes: ['海は西（大阪湾）です。', '工業系は西〜南西の湾岸（此花・住之江・大正など）に多く分布しています。', '都心は梅田（大阪駅）と難波周辺です。'] }
   },
   fukuoka: {
     id: 'fukuoka', name: '福岡市', pref: '福岡県',
-    source: { label: '福岡市 建築行政年報 令和5年度（BODIK オープンデータ）', url: 'https://data.bodik.jp/dataset/55df84bd-0e62-4d45-984c-a9b37d619220/resource/5c8e993b-1aea-451c-b12e-478114e37423/download', date: '2024-04-01（市街化区域の合計）' },
-    sourceNote: '数値は出典の表から集計しています（表の列が崩れて取得されたため、該当の列を選んだ値です。原表で確認してください）。',
+    source: { label: '福岡市 建築行政年報 令和5年度（BODIK オープンデータ）', url: 'https://data.bodik.jp/dataset/55df84bd-0e62-4d45-984c-a9b37d619220/resource/5c8e993b-1aea-451c-b12e-478114e37423/download', date: '令和6年4月1日時点（市街化区域の合計）' },
+    sourceNote: '建築行政年報（令和5年度）の表から転記しています。',
     areas: { A: 4088, B: 10, H: 0, C: 2410, D: 345, E: 3348, F: 1575, G: 166, I: 333, J: 1485, K: 2011, L: 574, M: 43 },
     total: 16388,
-    geo: { sea: 'E', industry: 'E', station: '博多', notes: ['海は北（博多湾）で、南に丘陵が広がる南北に細長い地形です。', '都心は博多駅・天神周辺です。工業系は比較的小さめです。'] }
+    geo: { sea: 'E', industry: 'E', station: '博多', notes: ['海は北（博多湾）です。', '都心は博多駅・天神周辺です。'] }
   }
 };
 const CITY_ORDER = ['sapporo', 'yokohama', 'nagoya', 'osaka', 'fukuoka'];
@@ -72,6 +72,7 @@ const INDUSTRY_DIR = { E: [1, 0], NE: [1, -1], N: [0, -1], SE: [1, 1], S: [0, 1]
 // 面積比 × 総街区数 を最大剰余法で整数にする（比率0.3%未満・面積0の地域は0街区、それ以外は最低1街区）
 function apportion(areas, N) {
   const total = ZONE_ORDER.reduce((s, z) => s + (areas[z] || 0), 0);
+  if (!(total > 0)) throw new Error('面積データがありません');
   const elig = ZONE_ORDER.filter(z => areas[z] > 0 && areas[z] / total >= MIN_RATIO);
   const sum = elig.reduce((s, z) => s + areas[z], 0);
   const share = {}, count = {};
@@ -118,8 +119,8 @@ function layoutZones(city, counts) {
   ZONE_ORDER.forEach(z => { const ks = cells.filter(k => at[k.i] === z); if (ks.length) mean[z] = ks.reduce((s, k) => s + feat(z, k), 0) / ks.length; });
   // 高い建物（商業・工業）の手前（南・東）に置かれると、奥の街区が隠れて選びにくい。街区数の少ない地域ほどこれを避ける
   const TALL = 'JLM', FRONT = [[1, 0], [0, 1], [1, 1]];
-  const hidden = (z, k) => z === 'J' || TALL.includes(z) ? 0 : FRONT.reduce((n, [dr, dc]) => n + (TALL.includes(zoneOf(k.r + dr, k.c + dc)) ? 1 : 0), 0) / (counts[z] || 1);
   const zoneOf = (r, c) => (r < rows && c < cols ? at[r * cols + c] : null);
+  const hidden = (z, k) => z === 'J' || TALL.includes(z) ? 0 : FRONT.reduce((n, [dr, dc]) => n + (TALL.includes(zoneOf(k.r + dr, k.c + dc)) ? 1 : 0), 0) / (counts[z] || 1);
   const cost = (z, k) => (feat(z, k) - mean[z]) ** 2 * (z === 'K' || z === 'L' || z === 'M' ? 4 : 1) + 1.5 * hidden(z, k);
   const nbr = i => { const r = (i / cols) | 0, c = i % cols, o = []; if (r > 0) o.push(i - cols); if (r < rows - 1) o.push(i + cols); if (c > 0) o.push(i - 1); if (c < cols - 1) o.push(i + 1); return o; };
   const NB = cells.map(k => nbr(k.i));
@@ -163,6 +164,7 @@ const rectGap = (a, b) => Math.hypot(Math.max(0, a.x - (b.x + b.w), b.x - (a.x +
 const siteBlock = k => ({ x: ox(k.c), y: oy(k.r), w: 4, d: 4 });
 const siteNursery = k => ({ x: ox(k.c), y: oy(k.r), w: 2, d: 2 });
 const cabaretRect = k => ({ x: ox(k.c) + 2.3, y: oy(k.r) + 2.3, w: 1.5, d: 1.5 });
+const pachinkoRectI = k => ({ x: ox(k.c) + 1.96, y: oy(k.r) + 3.0, w: 1.84, d: 0.86 });   // 近隣商業の街区（main.js の GEN.I）
 const pachinkoRect = k => ({ x: ox(k.c) + 0.2, y: oy(k.r) + 0.3, w: 1.7, d: 1.4 });
 
 function chooseSpecials(city, layout, counts) {
@@ -174,15 +176,18 @@ function chooseSpecials(city, layout, counts) {
   const key = k => k.r + ',' + k.c;
   const sp = { station: key(cells[station]), school: null, nursery: null, hospital: null, park: null, cabaret: null, dept: null, tall: null, super: null, dorm: null, farmstand: null, pachinko: [], tank: [] };
 
-  const J = of('J').filter(k => k.i !== station), F = of('F');
+  const J = of('J').filter(k => k.i !== station), F = of('F'), I = of('I');
   const schools = prefer(['A', 'B', 'C', 'D', 'E']), nurseries = prefer(['B', 'E', 'C', 'D', 'A', 'F', 'G']), hospitals = prefer(['C', 'D', 'E', 'F', 'G']);
   // 学校・保育所・病院の組み合わせのうち、キャバレー（商業地域）とパチンコ店（二住）を距離条件どおり置けるものを選ぶ
   const evalCombo = (s, n, h) => {
     const sites = [siteBlock(s), siteNursery(n), siteBlock(h)];
     const far = rc => Math.min(...sites.map(st => rectGap(rc, st)));
     const cab = J.map(k => ({ k, g: far(cabaretRect(k)) })).filter(x => x.g >= MIN_GAP).sort((a, b) => b.g - a.g || a.k.i - b.k.i)[0] || null;   // 保護対象から最も遠い商業地域
-    const pach = F.filter(k => far(pachinkoRect(k)) >= MIN_GAP).sort((a, b) => a.dc - b.dc || a.i - b.i);
-    return { cab: cab && cab.k, pach, score: (J.length ? (cab ? 2 : 0) : 2) + (F.length ? (pach.length ? 1 : 0) : 1) };
+    // パチンコ店は近隣商業地域を優先し、置けないときだけ二住（条例で住居系での営業を禁じる自治体が多いため）
+    const byDc = (a, b) => a.dc - b.dc || a.i - b.i;
+    let pach = I.filter(k => far(pachinkoRectI(k)) >= MIN_GAP).sort(byDc);
+    if (!pach.length) pach = F.filter(k => far(pachinkoRect(k)) >= MIN_GAP).sort(byDc);
+    return { cab: cab && cab.k, pach, score: (J.length ? (cab ? 2 : 0) : 2) + ((I.length || F.length) ? (pach.length ? 1 : 0) : 1) };
   };
   let pickC = null;
   const search = K => {
@@ -279,13 +284,13 @@ function applyCityChrome() {
   const total = ZONE_ORDER.reduce((s, z) => s + (C.areas[z] || 0), 0);
   const maxPct = Math.max(...ZONE_ORDER.map(z => (C.areas[z] || 0) / total * 100));
   const nf = n => n.toLocaleString('ja-JP', { maximumFractionDigits: 1 });
-  const pf = n => n.toFixed(1);
+  const pf = n => n.toFixed(n < 1 ? 2 : 1);
   const N = GRID.cols * GRID.rows;
   const row = z => {
     const a = C.areas[z], n = CFG.counts[z], Z = ZONES[z];
     let val;
     if (a === null || a === undefined) val = '不明（出典に記載なし）';
-    else if (a === 0) val = '指定なし';
+    else if (a === 0) val = '出典の表に記載なし';
     else val = `${nf(a)}ha（${pf(a / total * 100)}%）→ ${n ? n + '街区' : '省略（0.3%未満）'}`;
     const w = a ? Math.max(1.5, a / total * 100 / maxPct * 100) : 0;
     return `<li style="--zc:${Z.color}"><span class="bn"><i class="sw"></i>${Z.name.replace('地域', '')}</span><span class="bv">${val}</span><span class="bar" aria-hidden="true"><i style="width:${w}%"></i></span></li>`;
@@ -297,7 +302,6 @@ function applyCityChrome() {
     <p class="body src">出典：${links}<br>合計 ${nf(total)}ha。${esc(C.sourceNote || '数値は出典の表のとおりです。')}</p>
     <h3>特徴メモ（一般的な知識。出典の数値ではありません）</h3>
     <ul class="notes">${C.geo.notes.map(t => `<li>${esc(t)}</li>`).join('')}</ul>
-    <p class="body">${CFG.sea ? '海は右（東）に固定して描いています。' : 'この都市の都心は海に面していないため、海・港・船は描いていません。'}駅は都心の「${esc(C.geo.station)}」です。工業系の地域は${CFG.sea ? '海側（東）' : '北東'}に寄せ、住居専用の地域とは直接接しないように配置しています。</p>`;
-  const note = $('assembleNote'); if (note) note.hidden = true;
+    <p class="body">${CFG.sea ? '海は右（東）に固定して描いています。' : 'この都市の都心は海に面していないため、海・港・船は描いていません。'}駅は都心の「${esc(C.geo.station)}」です。工業系の地域は${CFG.sea ? '海側（東）' : '北東'}に寄せ、低層住居専用・田園住居は商業地域・工業系と、中高層住居専用は工業・工業専用と、工業専用は住居系・商業系と直接接しないように配置しています（法律上の禁止ではなく、急な用途の変化を避けるための配置上の目安です）。</p>`;
 }
 if (typeof document !== 'undefined') applyCityChrome();

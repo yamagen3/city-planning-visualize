@@ -16,7 +16,6 @@
   const MW = LAND_W + SEA_W;           // 架空の街は 53
   const MH = ROWS * PITCH + 1;         // 架空の街は 31
   const RAIL_Y = CFG.railRow * PITCH;  // 鉄道が走る行
-  const STOP_X = CFG.stationX;         // 電車の停車位置（駅ホームの中央）
   const PORT_Y0 = CFG.portY0;          // 岸壁の北端
   const SHIP_X = LAND_W + 2.6;
   const SLAB = 22;                     // ジオラマ台座の厚み
@@ -544,11 +543,13 @@
       factory(ox + 0.3, oy + 2.6, 1.2, 1.1, 8, R, { sign: '整備工場', signBg: '#2d3748' }).fac = 'carrepair';
       warehouse(ox + 2.1, oy + 2.9, 1.7, 0.9, 8, R);
     },
-    I(ox, oy, R) {
+    I(ox, oy, R, key) {
       fillSurf(ox, oy, 'pave');
       // 商店街：外周に3階建ての店舗、中央に複合ビル
       for (let i = 0; i < 4; i++) shop(ox + i * 0.98 + 0.06, oy + 0.08, 0.86, 0.86, 3, R);
-      for (let i = 0; i < 4; i++) if (i !== 1) shop(ox + i * 0.98 + 0.06, oy + 3.0, 0.86, 0.86, 2 + Math.floor(R() * 2), R);
+      const pach = SP.pachinko.includes(key);   // 近隣商業にパチンコ店を置く都市では、南側の2軒の代わりに1軒
+      for (let i = 0; i < 4; i++) if (i !== 1 && !(pach && i >= 2)) shop(ox + i * 0.98 + 0.06, oy + 3.0, 0.86, 0.86, 2 + Math.floor(R() * 2), R);
+      if (pach) shop(ox + 1.96, oy + 3.0, 1.84, 0.86, 2, R, { wall: '#3b2f5c', band: '#ff4fa3', awning: '#ffd23f', sign: 'パチンコ', signBg: '#d6336c' }).fac = 'pachinko';
       shop(ox + 0.06, oy + 1.15, 0.86, 0.86, 3, R); shop(ox + 0.06, oy + 2.05, 0.86, 0.86, 2, R);
       apartment(ox + 1.2, oy + 1.2, 2.6, 1.5, 6, R, { sign: '商店街', signBg: '#d53f8c' });
     },
@@ -664,7 +665,7 @@
     }
     curZone = null;
     // 駅のホーム（線路上）
-    const sx = STOP_X - 2, ry = RAIL_Y;
+    const sx = 26, ry = RAIL_Y;   // ホームは駅の街区（列5）の位置。5都市とも同じ位置になるよう GRID を固定している
     addObj({ x: sx, y: ry + 0.02, w: 4, d: 0.24, ht: 14, kind: 'platformN', band: 1, keyAdj: -5, draw(c) { prism(c, sx, ry + 0.02, 4, 0.24, 0, 2.2, '#d6d2c8', '#bfb9ad', '#a59f94'); } });
     addObj({
       x: sx, y: ry + 0.74, w: 4, d: 0.24, ht: 14, kind: 'platformS', band: 1, keyAdj: 5,
@@ -908,7 +909,7 @@
   }
 
   function updateTrain(dt) {
-    const ST = STOP_X, MIN = 3.3, MAX = LAND_W - 3.3;
+    const ST = 28, MIN = 3.3, MAX = LAND_W - 3.3;
     if (train.wait > 0) { train.wait -= dt; return; }
     const prev = train.c;
     train.c += train.v * train.dir * dt;
@@ -918,7 +919,6 @@
     }
   }
   function updateShip(dt) {
-    if (!SEA_W) return;
     if (ship.wait > 0) { ship.wait -= dt; return; }
     const prev = ship.y;
     ship.y += ship.dir * 0.6 * dt;
@@ -983,7 +983,7 @@
     const out = [], n = 4, cl = train.len / n;
     for (let i = 0; i < n; i++) {
       const x0 = train.c - train.len / 2 + i * cl + 0.04;
-      out.push({ x: x0, y: RAIL_Y + 0.31, w: cl - 0.08, d: 0.38, key: x0 + cl / 2 + RAIL_Y + 0.5, band: 1, head: (train.dir > 0 && i === n - 1) || (train.dir < 0 && i === 0) });
+      out.push({ x: x0, y: 15.31, w: cl - 0.08, d: 0.38, key: x0 + cl / 2 + 15.5, band: 1, head: (train.dir > 0 && i === n - 1) || (train.dir < 0 && i === 0) });
     }
     return out;
   }
@@ -1055,9 +1055,9 @@
     cam.y = top + (VH - top - pad - (BOUNDS.y1 - BOUNDS.y0) * cam.zoom) / 2 - BOUNDS.y0 * cam.zoom;
     if (VW < 860) { // スマホ：全体だと小さすぎるので、駅を中心に拡大して表示（ドラッグで周囲を見られる）
       const f = Math.min(2.2, Math.max(1, 0.62 / cam.zoom));
-      const [sx, sy] = toScreen(...W(STOP_X, RAIL_Y, 0));
+      const [sx, sy] = toScreen(...W(28, 15, 0));
       zoomAt(f, sx, sy);
-      const [nx, ny] = toScreen(...W(STOP_X - 4, RAIL_Y, 0));
+      const [nx, ny] = toScreen(...W(24, 15, 0));
       cam.x += VW / 2 - nx; cam.y += (VH + top) / 2 - ny;
     }
   }
@@ -1680,6 +1680,7 @@
     else { cam.x += VW / 2 - toScreen(cx, cy)[0]; cam.y += VH / 2 - toScreen(cx, cy)[1]; }
   });
   // 動作確認用
-  window.__diorama = { FAC_OBJS, nearestProtected, selectFac, facAnchor, get selectedFac() { return selectedFac; }, pickAt, get paused() { return paused; }, get cam() { return { ...cam }; }, select, ZONES, LAYOUT, neighborsOf, fit, pickZone, toScreen, W, REP, ZBLOCKS, SIGN_STATS, setXray(v) { xray = v; }, get selected() { return selected; }, CITY: CFG.id, SP };
+  window.__diorama = { FAC_OBJS, nearestProtected, selectFac, facAnchor, get selectedFac() { return selectedFac; }, pickAt, get paused() { return paused; }, get cam() { return { ...cam }; }, select, ZONES, LAYOUT, neighborsOf, fit, pickZone, toScreen, W, REP, ZBLOCKS, SIGN_STATS, setXray(v) { xray = v; }, get selected() { return selected; } };
+  Object.assign(window.__diorama, { CITY: CFG.id, SP });
   requestAnimationFrame(frame);
 })();

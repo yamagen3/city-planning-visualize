@@ -164,6 +164,6 @@ body { background: var(--bg); color: var(--ink); display: flex; flex-direction: 
   .pin { width: 28px; height: 28px; font-size: 13px; }
   #btnZoomIn, #btnZoomOut, .hud .sep { display: none; }
   .topbar p { display: none; }
-  .modes { flex: 1 0 100%; margin-left: 0; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
-  .modes a { flex: none; min-height: 32px; display: inline-flex; align-items: center; }
+  .modes { flex: 1 0 100%; margin-left: 0; flex-wrap: wrap; }
+  .modes a { min-height: 32px; display: inline-flex; align-items: center; }
 }
