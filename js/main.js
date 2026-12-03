@@ -7,7 +7,7 @@
   const FH = 5;                   // 1階あたりの高さ（px）
   const PITCH = 5;                // 街区4タイル＋道路1タイル
   // 行＝北→南、列＝西→東。西は田園と低層住宅、中央に駅と商業、東は港と工業。
-  const LAYOUT = [
+  const LAYOUT_ORIG = [
     'HHBCEIKLM',
     'HABCFJKLM',
     'AABDGJJKL',
@@ -15,6 +15,10 @@
     'ABCEFIEKM',
     'ABCEEFEKM'
   ];
+  // 移動モード（試験的）で区画を入れ替えられるよう、書き換え可能な配列にしておく
+  const LAYOUT = LAYOUT_ORIG.map(r => r.split(''));
+  // 区画の中身を決める鍵（元の位置 'by,bx'）。入れ替えでは用途地域と一緒に鍵も動くので、学校や病院などは区画ごと移動する
+  const BLOCK_KEY = LAYOUT_ORIG.map((r, by) => [...r].map((_, bx) => by + ',' + bx));
   const ROWS = LAYOUT.length, COLS = LAYOUT[0].length;
   const LAND_W = COLS * PITCH + 1;     // 46
   const SEA_W = 7;
@@ -184,10 +188,10 @@
   const SURF = {};            // 'x,y' → 地表の種類
   const PARKED = [];          // 駐車場の車
   const EMITTERS = [];        // 煙突
-  let curZone = null;
+  let curZone = null, curBlk = null;
 
   const setSurf = (x, y, s) => { SURF[x + ',' + y] = s; };
-  function addObj(o) { o.zone = curZone; OBJS.push(o); return o; }
+  function addObj(o) { o.zone = curZone; o.blk = curBlk; OBJS.push(o); return o; }
 
   const WALLS_HOUSE = ['#f4efe6', '#ebe1d1', '#f7f3ec', '#e0d6c6', '#efe5d6', '#d9dfe3', '#f3e6dc'];
   const ROOFS_HOUSE = ['#7a4b3a', '#4f5d75', '#8a8f98', '#6b4f3f', '#3f6e8c', '#9c5a3c', '#5c6b52'];
@@ -655,11 +659,12 @@
 
   function generate() {
     for (let by = 0; by < ROWS; by++) for (let bx = 0; bx < COLS; bx++) {
-      const z = LAYOUT[by][bx];
-      curZone = z;
-      GEN[z](bx * PITCH + 1, by * PITCH + 1, rng(bx * 977 + by * 131 + 17), by + ',' + bx);
+      const z = LAYOUT[by][bx], key = BLOCK_KEY[by][bx];
+      const [oy, ox] = key.split(',').map(Number); // 乱数は元の位置から作り、移動しても同じ街並みにする
+      curZone = z; curBlk = [bx, by];
+      GEN[z](bx * PITCH + 1, by * PITCH + 1, rng(ox * 977 + oy * 131 + 17), key);
     }
-    curZone = null;
+    curZone = null; curBlk = null;
     // 駅のホーム（線路上）
     const sx = 26;
     addObj({ x: sx, y: 15.02, w: 4, d: 0.24, ht: 14, kind: 'platformN', band: 1, keyAdj: -5, draw(c) { prism(c, sx, 15.02, 4, 0.24, 0, 2.2, '#d6d2c8', '#bfb9ad', '#a59f94'); } });
@@ -1069,10 +1074,11 @@
     for (let i = sorted.length - 1; i >= 0; i--) {
       const o = sorted[i];
       if (!o.cv || !o.zone || (xray && TALL.has(o.kind))) continue;
-      if (alphaAt(o, wx, wy) > 60) return { zone: o.zone, fac: o.fac || null };
+      if (alphaAt(o, wx, wy) > 60) return { zone: o.zone, fac: o.fac || null, blk: o.blk || null };
     }
-    const gx = (wx / HW + wy / HH) / 2, gy = (wy / HH - wx / HW) / 2;
-    return { zone: zoneAtTile(Math.floor(gx), Math.floor(gy)), fac: null };
+    const gx = Math.floor((wx / HW + wy / HH) / 2), gy = Math.floor((wy / HH - wx / HW) / 2);
+    const zone = zoneAtTile(gx, gy);
+    return { zone, fac: null, blk: zone ? blockOf(gx, gy) : null };
   }
   const pickZone = (sx, sy) => pickAt(sx, sy).zone;
 
@@ -1081,10 +1087,14 @@
   canvas.addEventListener('pointerdown', e => {
     canvas.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, { x: e.offsetX, y: e.offsetY });
-    if (pointers.size === 1) { drag = { x: e.offsetX, y: e.offsetY, cx: cam.x, cy: cam.y }; moved = false; }
+    if (pointers.size === 1) {
+      drag = { x: e.offsetX, y: e.offsetY, cx: cam.x, cy: cam.y }; moved = false;
+      // 移動モードでは区画の上から始めたドラッグで区画を動かす（道路・海・線路からならいつもどおり視点移動）
+      if (moveMode) { const h = pickAt(e.offsetX, e.offsetY); if (h.blk) drag.blk = h.blk; }
+    }
     if (pointers.size === 2) {
       const [a, b] = [...pointers.values()];
-      pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), z: cam.zoom }; drag = null; moved = true;
+      pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), z: cam.zoom }; drag = null; moved = true; dragTarget = null;
     }
   });
   canvas.addEventListener('pointermove', e => {
@@ -1098,7 +1108,14 @@
     if (drag) {
       const dx = e.offsetX - drag.x, dy = e.offsetY - drag.y;
       if (Math.abs(dx) + Math.abs(dy) > 4) { moved = true; canvas.classList.add('dragging'); }
-      if (moved) { cam.x = drag.cx + dx; cam.y = drag.cy + dy; userMoved = true; }
+      if (moved && drag.blk) { // 区画のドラッグ：落とす先の区画を示す
+        const h = pickAt(e.offsetX, e.offsetY);
+        dragTarget = h.blk && !sameBlk(h.blk, drag.blk) ? h.blk : null;
+        const [sx, sy] = drag.blk, src = ZONES[LAYOUT[sy][sx]].short;
+        hoverTip.hidden = false;
+        hoverTip.textContent = dragTarget ? `${src} ⇄ ${ZONES[LAYOUT[dragTarget[1]][dragTarget[0]]].short}` : `${src}（入れ替え先へ）`;
+        hoverTip.style.left = e.offsetX + 'px'; hoverTip.style.top = e.offsetY + 'px';
+      } else if (moved) { cam.x = drag.cx + dx; cam.y = drag.cy + dy; userMoved = true; }
       return;
     }
     if (e.pointerType === 'mouse') { const h = pickAt(e.offsetX, e.offsetY); setHover(h.zone, e.offsetX, e.offsetY, h.fac); }
@@ -1106,7 +1123,13 @@
   const endPointer = e => {
     pointers.delete(e.pointerId);
     if (pointers.size < 2) pinch = null;
-    if (drag && !moved && pointers.size === 0) {
+    if (drag && drag.blk && pointers.size === 0) {
+      if (moved) { if (dragTarget) swapBlocks(drag.blk, dragTarget); pendingBlk = null; }
+      else tapBlock(drag.blk); // タップで2つ選んでも入れ替えられる（スマホ向け）
+      dragTarget = null; hoverTip.hidden = true;
+    } else if (drag && !moved && pointers.size === 0 && moveMode) {
+      pendingBlk = null; // 道路などをタップしたら選択を解除
+    } else if (drag && !moved && pointers.size === 0) {
       const hit = pickAt(e.offsetX, e.offsetY);
       if (hit.fac) { selectFac(hit.fac === selectedFac ? null : hit.fac); }
       else if (!hit.zone && selectedFac) selectFac(null);
@@ -1118,7 +1141,7 @@
     if (pointers.size === 0) { drag = null; canvas.classList.remove('dragging'); }
   };
   canvas.addEventListener('pointerup', endPointer);
-  canvas.addEventListener('pointercancel', e => { pointers.delete(e.pointerId); drag = null; pinch = null; });
+  canvas.addEventListener('pointercancel', e => { pointers.delete(e.pointerId); drag = null; pinch = null; dragTarget = null; });
   canvas.addEventListener('pointerleave', () => setHover(null));
   canvas.addEventListener('wheel', e => { e.preventDefault(); userMoved = true; zoomAt(Math.exp(-e.deltaY * 0.0015), e.offsetX, e.offsetY); }, { passive: false });
 
@@ -1135,6 +1158,7 @@
    * UI：凡例・カード・リーダーライン
    * ============================================================ */
   let selected = null, strongColor = false, showTags = true, paused = false, xray = false;
+  let moveMode = false, pendingBlk = null, dragTarget = null; // 移動モード（試験的）
   const TALL = new Set(['tower', 'apt', 'chimney', 'tank', 'factory', 'plant', 'clock', 'cabaret']);
   const legend = document.getElementById('legend');
   const legendBtns = {};
@@ -1142,7 +1166,7 @@
   // 地域ごとの街区と代表点
   const ZBLOCKS = {}, REP = {};
   function initZoneInfo() {
-    ZONE_ORDER.forEach(z => ZBLOCKS[z] = []);
+    ZONE_ORDER.forEach(z => { ZBLOCKS[z] = []; delete REP[z]; });
     for (let by = 0; by < ROWS; by++) for (let bx = 0; bx < COLS; bx++) ZBLOCKS[LAYOUT[by][bx]].push([bx, by]);
     ZONE_ORDER.forEach(z => {
       const bl = ZBLOCKS[z];
@@ -1168,7 +1192,7 @@
       ZONE_ORDER.filter(z => ZONES[z].group === g).forEach(z => {
         const b = document.createElement('button');
         b.type = 'button'; b.style.setProperty('--zc', ZONES[z].color);
-        b.innerHTML = `<span class="sw"></span><span>${ZONES[z].name}</span><small>${ZBLOCKS[z].length}街区</small>`;
+        b.innerHTML = `<span class="sw">${zonePicto(z)}</span><span>${ZONES[z].name}</span><small>${ZBLOCKS[z].length}街区</small>`;
         b.setAttribute('aria-pressed', 'false');
         b.addEventListener('click', () => { select(selected === z ? null : z, b); if (selected) ensureVisible(z); });
         const hv = on => () => { hovered = on ? z : (hovered === z ? null : hovered); };
@@ -1178,26 +1202,55 @@
       });
     });
   }
+  // 隣接ルールと施設の配置を調べる（移動モードで区画を入れ替えるたびに呼び直す）
+  const BAD_BLOCKS = new Set();   // 警告のある街区 'bx,by'
+  let WARNINGS = [];              // 施設の警告文
   function buildChecks() {
     const ul = document.getElementById('checks');
+    ul.innerHTML = '';
+    BAD_BLOCKS.clear();
+    let nBad = 0;
     ADJ_RULES.forEach(rule => {
       const bad = [];
       for (let by = 0; by < ROWS; by++) for (let bx = 0; bx < COLS; bx++) {
         const z = LAYOUT[by][bx];
         if (!rule.a.includes(z)) continue;
-        for (const [dx, dy] of DIRS) { const r = LAYOUT[by + dy]; const n = r && r[bx + dx]; if (n && rule.b.includes(n)) bad.push(`${ZONES[z].short}–${ZONES[n].short}`); }
+        for (const [dx, dy] of DIRS) {
+          const r = LAYOUT[by + dy]; const n = r && r[bx + dx];
+          if (n && rule.b.includes(n)) { bad.push(`${ZONES[z].short}–${ZONES[n].short}`); BAD_BLOCKS.add(bx + ',' + by); BAD_BLOCKS.add((bx + dx) + ',' + (by + dy)); }
+        }
       }
       const li = document.createElement('li');
-      li.innerHTML = bad.length ? `<span class="bad">要確認 ${bad.length}件</span> ${rule.label}` : `<span class="ok">✓ 隣接なし</span> ${rule.label}`;
+      li.innerHTML = bad.length ? `<span class="bad">✗ 要確認 ${bad.length}件</span> ${rule.label}<small class="pairs">${[...new Set(bad)].join('、')}</small>` : `<span class="ok">✓ 隣接なし</span> ${rule.label}`;
+      ul.appendChild(li);
+      nBad += bad.length ? 1 : 0;
+    });
+    // 施設：建てられない地域にある／風俗営業等が保護対象施設から100m未満
+    WARNINGS = [];
+    Object.entries(FAC_OBJS).forEach(([f, objs]) => objs.forEach(o => {
+      const F = FACILITIES[f];
+      if (F.matrix[ZONE_ORDER.indexOf(o.zone)] === '×') { WARNINGS.push(`${F.name}が${ZONES[o.zone].short}にある（建てられない地域）`); if (o.blk) BAD_BLOCKS.add(o.blk.join(',')); }
+      if (F.adult) {
+        const n = nearestProtected(o);
+        if (n && n.d < 100) {
+          WARNINGS.push(`${F.name}から${FACILITIES[n.f].name}まで約${Math.round(n.d / 10) * 10}m（100m未満）`);
+          [o, n.o].forEach(q => { if (q.blk) BAD_BLOCKS.add(q.blk.join(',')); });
+        }
+      }
+    }));
+    WARNINGS.forEach(w => {
+      const li = document.createElement('li'); li.className = 'fac';
+      li.innerHTML = `<span class="bad">✗ 施設</span> ${esc(w)}`;
       ul.appendChild(li);
     });
+    return nBad + WARNINGS.length;
   }
 
   const tagEls = {};
   function buildTags() {
     ZONE_ORDER.forEach(z => {
       const t = document.createElement('button');
-      t.type = 'button'; t.className = 'tag'; t.style.setProperty('--zc', ZONES[z].color); t.textContent = ZONES[z].short;
+      t.type = 'button'; t.className = 'tag'; t.style.setProperty('--zc', ZONES[z].color); t.innerHTML = `<span class="zp">${zonePicto(z)}</span>${ZONES[z].short}`;
       t.title = ZONES[z].name;
       t.setAttribute('aria-label', ZONES[z].name);
       t.addEventListener('click', () => select(selected === z ? null : z, t));
@@ -1350,14 +1403,14 @@
     Object.entries(FACILITIES).forEach(([f, F]) => {
       if (!FAC_OBJS[f]) return;
       const pin = document.createElement('button');
-      pin.type = 'button'; pin.className = 'pin'; pin.textContent = F.icon;
+      pin.type = 'button'; pin.className = 'pin'; pin.innerHTML = facPicto(f);
       pin.style.setProperty('--fc', F.color);
       pin.setAttribute('aria-label', F.name); pin.title = F.name;
       pin.addEventListener('click', () => selectFac(selectedFac === f ? null : f, pin));
       pin.dataset.f = f; tagsEl.appendChild(pin); pinEls[f] = pin;
       const b = document.createElement('button');
       b.type = 'button'; b.style.setProperty('--fc', F.color); b.setAttribute('aria-pressed', 'false');
-      b.innerHTML = `<span class="ficon">${F.icon}</span><span>${F.name}</span>`;
+      b.innerHTML = `<span class="ficon">${facPicto(f)}</span><span>${F.name}</span>`;
       b.addEventListener('click', () => { selectFac(selectedFac === f ? null : f, b); if (selectedFac) ensureVisibleAt(facAnchor(f)); });
       list.appendChild(b); facBtns[f] = b;
     });
@@ -1380,7 +1433,7 @@
     card.innerHTML = `
       <header>
         <span class="group">施設</span>
-        <h3 id="cardTitle" tabindex="-1"><span class="ficon big">${F.icon}</span>${esc(F.name)}</h3>
+        <h3 id="cardTitle" tabindex="-1"><span class="ficon big">${facPicto(f)}</span>${esc(F.name)}</h3>
         <button class="close" type="button" aria-label="閉じる">×</button>
       </header>
       <section><h4>建てられる用途地域（地図にも色で表示）</h4>
@@ -1472,7 +1525,7 @@
     const pts = ZONE_ORDER.map(z => { const r = REP[z]; const [sx, sy] = toScreen(...W(r.x, r.y, 0)); return { z, sx, sy, h: 30 }; });
     const placed = [];
     pts.slice().sort((a, b) => b.sy - a.sy).forEach(p => {
-      const w = 34 + ZONES[p.z].short.length * 11;
+      const w = 44 + ZONES[p.z].short.length * 11; // 図記号14px＋余白を含む
       let guard = 0;
       while (guard++ < 6 && placed.some(q => Math.abs(q.sx - p.sx) < (q.w + w) / 2 + 4 && Math.abs((q.sy - q.h) - (p.sy - p.h)) < 24)) p.h += 24;
       p.w = w; placed.push(p);
@@ -1558,7 +1611,7 @@
   document.getElementById('btnZoomIn').addEventListener('click', () => { userMoved = true; zoomAt(1.25, VW / 2, VH / 2); });
   document.getElementById('btnZoomOut').addEventListener('click', () => { userMoved = true; zoomAt(0.8, VW / 2, VH / 2); });
   document.getElementById('btnFit').addEventListener('click', () => { userMoved = false; fit(); });
-  window.addEventListener('keydown', e => { if (e.key === 'Escape') { if (selected) select(null); else if (selectedFac) selectFac(null); } });
+  window.addEventListener('keydown', e => { if (e.key === 'Escape') { if (pendingBlk) pendingBlk = null; else if (selected) select(null); else if (selectedFac) selectFac(null); } });
 
   /* ============================================================
    * メインループ
@@ -1576,6 +1629,27 @@
       c.restore();
       if (!strokeOnly) poly(c, q, null, col, 1);
     });
+  }
+
+  // 移動モード：警告のある街区は赤枠、選んだ区画と入れ替え先は青・黄で示す（over=true は建物の上に重ねる細線）
+  function drawMoveMarks(c, over) {
+    const q = ([bx, by], m = 0.1) => qT(bx * PITCH + 1 - m, by * PITCH + 1 - m, bx * PITCH + 5 + m, by * PITCH + 5 + m, 0);
+    BAD_BLOCKS.forEach(k => {
+      const b = k.split(',').map(Number);
+      if (over) { c.save(); c.setLineDash([4, 3]); poly(c, q(b), null, 'rgba(255,255,255,.7)', 2.6); poly(c, q(b), null, 'rgba(229,62,62,.95)', 1.6); c.restore(); return; }
+      poly(c, q(b), 'rgba(229,62,62,.22)', '#fff', 3.4);
+      poly(c, q(b), null, '#e53e3e', 2);
+    });
+    const src = drag && drag.blk && moved ? drag.blk : pendingBlk;
+    if (src) {
+      if (!over) poly(c, q(src), 'rgba(43,108,176,.4)');
+      c.save(); c.setLineDash([4, 3]); poly(c, q(src, 0.2), null, over ? 'rgba(43,108,176,.9)' : '#fff', over ? 1.4 : 2.6); c.restore();
+      if (!over) poly(c, q(src, 0.2), null, '#2b6cb0', 1.2);
+    }
+    if (dragTarget) {
+      if (!over) poly(c, q(dragTarget), 'rgba(236,201,75,.5)');
+      poly(c, q(dragTarget, 0.2), null, over ? 'rgba(183,121,31,.9)' : '#b7791f', over ? 1.4 : 2.4);
+    }
   }
 
   const byDepth = (a, b) => a.band - b.band || a.key - b.key;
@@ -1614,6 +1688,7 @@
     if (hovered && hovered !== selected) drawSelection(ctx, hovered, t, true);
     if (selected) drawSelection(ctx, selected, t, false);
     if (selectedFac) drawFacOverlay(ctx, selectedFac);
+    if (BAD_BLOCKS.size || moveMode) drawMoveMarks(ctx, false);
 
     // 描画リスト
     const dyn = [];
@@ -1644,6 +1719,7 @@
       ctx.beginPath(); ctx.arc(p[0], p[1], s.r, 0, Math.PI * 2);
       ctx.fillStyle = `rgba(235,235,235,${selected && s.zone !== selected ? a * 0.4 : a})`; ctx.fill();
     }
+    if (BAD_BLOCKS.size || moveMode) drawMoveMarks(ctx, true);
     updateOverlay();
     requestAnimationFrame(frame);
   }
@@ -1651,13 +1727,74 @@
   /* ============================================================
    * 起動
    * ============================================================ */
-  generate();
-  OBJS.forEach(bake);
-  OBJS.sort((a, b) => a.band - b.band || a.key - b.key);
-  groundNatural = renderGround(false);
-  groundStrong = renderGround(true);
-  initRoads(); initAgents(); initZoneInfo(); initFacilities();
+  function buildCity() {
+    generate();
+    OBJS.forEach(bake);
+    OBJS.sort((a, b) => a.band - b.band || a.key - b.key);
+    groundNatural = renderGround(false);
+    groundStrong = renderGround(true);
+    initRoads(); initZoneInfo(); initFacilities();
+  }
+  // 区画を入れ替えたあとに街を組み直す（車・人は道路の上にいるのでそのまま動き続ける）
+  function rebuild() {
+    OBJS.length = 0; PARKED.length = 0; EMITTERS.length = 0; smoke.length = 0; SIGN_STATS.length = 0; ROADS.length = 0;
+    Object.keys(SURF).forEach(k => delete SURF[k]);
+    Object.keys(FAC_OBJS).forEach(k => delete FAC_OBJS[k]);
+    buildCity();
+    const n = buildChecks();
+    if (selected) renderCard(selected); else if (selectedFac) renderFacCard(selectedFac);
+    updateMoveBar();
+    return n;
+  }
+  buildCity(); initAgents();
   buildLegend(); buildChecks(); buildTags(); buildFacilities();
+
+  /* ---------- 区画の移動モード（試験的） ---------- */
+  const btnMove = document.getElementById('btnMove');
+  const moveBar = document.getElementById('moveBar');
+  const moveWarn = document.getElementById('moveWarn');
+  const sameBlk = (a, b) => a && b && a[0] === b[0] && a[1] === b[1];
+  const blkName = ([bx, by]) => ZONES[LAYOUT[by][bx]].short;
+  function setMoveMode(v) {
+    moveMode = !!v; pendingBlk = null; dragTarget = null;
+    btnMove.setAttribute('aria-pressed', String(moveMode));
+    moveBar.hidden = !moveMode;
+    stage.classList.toggle('moving', moveMode);
+    if (moveMode) { if (selected) select(null); if (selectedFac) selectFac(null); }
+    statusEl.textContent = moveMode ? '移動モード（試験的）をオンにしました。区画をドラッグするか、2つの区画を順にタップすると入れ替わります' : '移動モードをオフにしました';
+    updateMoveBar();
+  }
+  function tapBlock(b) {
+    if (!pendingBlk) { pendingBlk = b; statusEl.textContent = `${blkName(b)}の区画を選びました。入れ替える区画を選んでください`; return; }
+    if (sameBlk(pendingBlk, b)) { pendingBlk = null; statusEl.textContent = '選択を解除しました'; return; }
+    swapBlocks(pendingBlk, b);
+  }
+  function swapBlocks(a, b) {
+    pendingBlk = null;
+    if (sameBlk(a, b)) return 0;
+    const [ax, ay] = a, [bx, by] = b;
+    const za = LAYOUT[ay][ax], zb = LAYOUT[by][bx];
+    [LAYOUT[ay][ax], LAYOUT[by][bx]] = [zb, za];
+    [BLOCK_KEY[ay][ax], BLOCK_KEY[by][bx]] = [BLOCK_KEY[by][bx], BLOCK_KEY[ay][ax]];
+    const n = rebuild();
+    statusEl.textContent = `${ZONES[za].short}と${ZONES[zb].short}の区画を入れ替えました。${n ? `警告${n}件` : '警告はありません'}`;
+    return n;
+  }
+  function resetLayout() {
+    LAYOUT_ORIG.forEach((r, by) => [...r].forEach((z, bx) => { LAYOUT[by][bx] = z; BLOCK_KEY[by][bx] = by + ',' + bx; }));
+    pendingBlk = null;
+    const n = rebuild();
+    statusEl.textContent = '区画の配置を元に戻しました';
+    return n;
+  }
+  function updateMoveBar() {
+    const lines = [...document.querySelectorAll('#checks li')].filter(li => li.querySelector('.bad'))
+      .map(li => li.classList.contains('fac') ? li.textContent.replace(/^✗ 施設\s*/, '') : (li.querySelector('.pairs') || li).textContent.split('、').slice(0, 3).join('、') + ' が隣接');
+    moveWarn.hidden = !lines.length;
+    moveWarn.innerHTML = lines.length ? `<b>⚠ 警告${lines.length}件</b><span>${lines.slice(0, 3).map(esc).join('<br>')}${lines.length > 3 ? '<br>ほか（隣接チェックを参照）' : ''}</span>` : '';
+  }
+  btnMove.addEventListener('click', () => setMoveMode(!moveMode));
+  document.getElementById('btnReset').addEventListener('click', resetLayout);
   document.getElementById('btnPins').addEventListener('click', e => { showPins = !showPins; if (!showPins && returnFocus && returnFocus.classList.contains('pin')) returnFocus = facBtns[returnFocus.dataset.f] || returnFocus; e.currentTarget.setAttribute('aria-pressed', showPins); });
   resize(); fit();
   // アドレスバーの出入りなど高さだけの変化では視点を保つ。幅が変わったか未操作なら全体表示し直す
@@ -1669,6 +1806,7 @@
     else { cam.x += VW / 2 - toScreen(cx, cy)[0]; cam.y += VH / 2 - toScreen(cx, cy)[1]; }
   });
   // 動作確認用
-  window.__diorama = { FAC_OBJS, nearestProtected, selectFac, facAnchor, get selectedFac() { return selectedFac; }, pickAt, get paused() { return paused; }, get cam() { return { ...cam }; }, select, ZONES, LAYOUT, neighborsOf, fit, pickZone, toScreen, W, REP, ZBLOCKS, SIGN_STATS, setXray(v) { xray = v; }, get selected() { return selected; } };
+  window.__diorama = { FAC_OBJS, nearestProtected, selectFac, facAnchor, get selectedFac() { return selectedFac; }, pickAt, get paused() { return paused; }, get cam() { return { ...cam }; }, select, ZONES, LAYOUT, neighborsOf, fit, pickZone, toScreen, W, REP, ZBLOCKS, SIGN_STATS, setXray(v) { xray = v; }, get selected() { return selected; },
+    swapBlocks, resetLayout, setMoveMode, get moveMode() { return moveMode; }, get warnings() { return WARNINGS.slice(); }, BAD_BLOCKS, BLOCK_KEY };
   requestAnimationFrame(frame);
 })();
