@@ -52,7 +52,7 @@ const CITIES = {
   },
   fukuoka: {
     id: 'fukuoka', name: '福岡市', pref: '福岡県',
-    source: { label: '福岡市 建築行政年報 令和5年度（BODIK オープンデータ）', url: 'https://data.bodik.jp/dataset/55df84bd-0e62-4d45-984c-a9b37d619220/resource/5c8e993b-1aea-451c-b12e-478114e37423/download', date: '令和6年4月1日時点（市街化区域の合計）' },
+    source: { label: '福岡市 建築行政年報 令和5年度（BODIK オープンデータ）', url: 'https://data.bodik.jp/dataset/55df84bd-0e62-4d45-984c-a9b37d619220/resource/5c8e993b-1aea-451c-b12e-478114e37423/download', date: '令和6年4月1日時点（市街化区域の合計。年の列は推定）' },
     sourceNote: '建築行政年報（令和5年度）の表から転記しています。',
     areas: { A: 4088, B: 10, H: 0, C: 2410, D: 345, E: 3348, F: 1575, G: 166, I: 333, J: 1485, K: 2011, L: 574, M: 43 },
     total: 16388,
@@ -64,6 +64,7 @@ const CITY_ORDER = ['sapporo', 'yokohama', 'nagoya', 'osaka', 'fukuoka'];
 /* ============================================================
  * 2. レイアウト生成
  * ============================================================ */
+// main.js は駅・鉄道の位置をリテラル（28 / 26 / 15）で持つ。stationCol=5・railRow=3 を変えるときは main.js も直すこと
 const GRID = { cols: 11, rows: 7, railRow: 3, stationCol: 5 };   // 11×7 = 77街区。鉄道は railRow 行の北側の道路、駅は railRow 行・stationCol 列
 const MIN_RATIO = 0.003;       // 面積比がこれ以上なら最低1街区
 const MIN_GAP = 10.6;          // 風俗営業等と保護対象施設の最小距離（マス。1マス≒10m。100mより少し余裕を持たせる）
@@ -165,6 +166,7 @@ const siteBlock = k => ({ x: ox(k.c), y: oy(k.r), w: 4, d: 4 });
 const siteNursery = k => ({ x: ox(k.c), y: oy(k.r), w: 2, d: 2 });
 const cabaretRect = k => ({ x: ox(k.c) + 2.3, y: oy(k.r) + 2.3, w: 1.5, d: 1.5 });
 const pachinkoRectI = k => ({ x: ox(k.c) + 1.96, y: oy(k.r) + 3.0, w: 1.84, d: 0.86 });   // 近隣商業の街区（main.js の GEN.I）
+const pachinkoRectJ = k => ({ x: ox(k.c) + 2.3, y: oy(k.r) + 2.3, w: 1.5, d: 1.4 });   // 商業の街区（GEN.J の既定の街区）
 const pachinkoRect = k => ({ x: ox(k.c) + 0.2, y: oy(k.r) + 0.3, w: 1.7, d: 1.4 });
 
 function chooseSpecials(city, layout, counts) {
@@ -183,9 +185,13 @@ function chooseSpecials(city, layout, counts) {
     const sites = [siteBlock(s), siteNursery(n), siteBlock(h)];
     const far = rc => Math.min(...sites.map(st => rectGap(rc, st)));
     const cab = J.map(k => ({ k, g: far(cabaretRect(k)) })).filter(x => x.g >= MIN_GAP).sort((a, b) => b.g - a.g || a.k.i - b.k.i)[0] || null;   // 保護対象から最も遠い商業地域
-    // パチンコ店は近隣商業地域を優先し、置けないときだけ二住（条例で住居系での営業を禁じる自治体が多いため）
+    // パチンコ店は近隣商業 → 商業 → 二住 の順に優先（条例で住居系での営業を禁じる自治体が多いため）
     const byDc = (a, b) => a.dc - b.dc || a.i - b.i;
     let pach = I.filter(k => far(pachinkoRectI(k)) >= MIN_GAP).sort(byDc);
+    if (!pach.length) {   // 次に、百貨店・超高層・キャバレー・駅以外の商業地域（main.js の GEN.J の既定の街区）
+      const spare = J.filter(k => !cab || k !== cab.k).sort(byDc).slice(2);
+      pach = spare.filter(k => far(pachinkoRectJ(k)) >= MIN_GAP);
+    }
     if (!pach.length) pach = F.filter(k => far(pachinkoRect(k)) >= MIN_GAP).sort(byDc);
     return { cab: cab && cab.k, pach, score: (J.length ? (cab ? 2 : 0) : 2) + ((I.length || F.length) ? (pach.length ? 1 : 0) : 1) };
   };

@@ -55,3 +55,6 @@ time	phase	decision	reason	evidence	result
 2026-12-03T00:20Z	review1	main.js の差分を縮小：電車の停車位置・fit・trainCars・ホームを元のリテラルに戻し（GRIDが固定なので値は同じ）、updateShip の早期returnを削除、__diorama の行は変更せず Object.assign で CITY/SP を追加	並行ブランチのアニメーション部との衝突を減らす	verify 全合格	kept
 2026-12-03T00:20Z	review1	スマホのモード切り替えチップを横スクロールから折り返しに変更	スクロールできる手がかりがない。390px幅で2行（+1行）で収まる	390px幅で2行、ページの横はみ出しなし	kept
 2026-12-03T00:20Z	review1	apportion の面積合計0への対策（例外）、不要な assembleNote 参照の削除、zoneOf を hidden より前に宣言	小さな堅牢化	verify 全合格	kept
+2026-12-03T01:00Z	review2	パチンコ店の優先順を 近隣商業 → 商業（百貨店・超高層・キャバレー・駅以外）→ 二住 に変更。GEN.J の既定の街区にパチンコ店の分岐を追加（架空の街の SP.pachinko は二住のみで挙動は同じ）	住居系より商業系を優先する（条例で住居系での営業を禁じる自治体が多い）	福岡は商業地域2か所に配置、5都市とも tooClose=0、verify 全合格、架空の街は変更前と同じ値	kept
+2026-12-03T01:00Z	review2	福岡の日付表示に『年の列は推定』を追記	出典の表は列見出しが崩れており、令和6年の列を推定で読んでいるため（値は WebFetch の結果と一致）	画面・コードの出典日付に明記	kept
+2026-12-03T01:00Z	review2	cities.js の GRID の横に、main.js が駅・鉄道のリテラル（28/26/15）を持つ旨のコメントを追加	stationCol・railRow を変えたときの修正漏れ防止	コメントのみ	kept

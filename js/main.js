@@ -578,7 +578,11 @@
       tower(ox + 0.2, oy + 0.2, 1.7, 1.7, 24, R, { glass: '#7ea6c4', antenna: true });
       tower(ox + 2.3, oy + 0.3, 1.5, 1.5, 16, R, { style: 'band', wall: '#e4e1db', sign: '銀行', signBg: '#2c5282' });
       tower(ox + 0.3, oy + 2.3, 1.5, 1.4, 14, R, { glass: '#98b2c2' });
-      if (key !== SP.cabaret) { tower(ox + 2.3, oy + 2.3, 1.5, 1.4, 11, R, { style: 'band', wall: '#e8e3d9' }); return; }
+      if (key !== SP.cabaret) {
+        if (SP.pachinko.includes(key)) shop(ox + 2.3, oy + 2.3, 1.5, 1.4, 3, R, { wall: '#3b2f5c', band: '#ff4fa3', awning: '#ffd23f', sign: 'パチンコ', signBg: '#d6336c' }).fac = 'pachinko';
+        else tower(ox + 2.3, oy + 2.3, 1.5, 1.4, 11, R, { style: 'band', wall: '#e8e3d9' });
+        return;
+      }
       // キャバレー（風俗営業）：商業地域のうち、学校・病院・保育所から離れた位置
       addObj({
         x: ox + 2.3, y: oy + 2.3, w: 1.5, d: 1.5, ht: 26, kind: 'cabaret',
