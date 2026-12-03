@@ -117,7 +117,11 @@ function collectClickable() {
       pressed: document.querySelectorAll('#legend button[aria-pressed="true"]').length,
       tagsAreButtons: [...document.querySelectorAll('#tags .tag')].every(t => t.tagName === 'BUTTON'),
       sectionSvg: !!document.querySelector('#card .section svg path'),
-      diff: !!document.querySelector('#card .diff')
+      diff: !!document.querySelector('#card .diff'),
+      // ピクトグラム：すべての施設・用途地域に図記号があり、ピンは図記号＋名前（aria-label）を持つ
+      pictos: Object.keys(FACILITIES).every(k => PICTOS[k]) && Object.keys(ZONES).every(z => PICTOS[ZONE_PICTO[z]]) &&
+        [...document.querySelectorAll('#tags .pin')].every(pn => pn.querySelector('svg[aria-hidden="true"]') && pn.getAttribute('aria-label')) &&
+        [...document.querySelectorAll('#tags .tag, #legend button, #facilities button')].every(b => b.querySelector('svg.picto[aria-hidden="true"]'))
     }));
     await p.keyboard.press('Escape');
     await p.locator('#legend button').nth(3).focus();
@@ -156,7 +160,7 @@ function collectClickable() {
     r.pinOverlap = await p.evaluate(() => {
       const tags = [...document.querySelectorAll('#tags .tag')].filter(t => t.offsetParent).map(t => t.getBoundingClientRect());
       const ov = (r, t) => r.left < t.right && r.right > t.left && r.top < t.bottom && r.bottom > t.top;
-      const pins = [...document.querySelectorAll('#tags .pin')].map(pn => [pn.textContent, pn.getBoundingClientRect()]);
+      const pins = [...document.querySelectorAll('#tags .pin')].map(pn => [pn.dataset.f, pn.getBoundingClientRect()]);
       const out = pins.filter(([, r]) => tags.some(t => ov(r, t))).map(([n]) => n);
       pins.forEach(([a, r], i) => pins.slice(i + 1).forEach(([b, q]) => { if (ov(r, q)) out.push(a + b); }));
       return out;
@@ -195,7 +199,7 @@ function collectClickable() {
   await browser.close();
   report.pass = !report.errors.length && Object.values(report.viewports).every(v =>
     v.adjacencyOk && !v.signs.overflow.length && !v.cardProblems.length && v.minZoneClickable >= 90 && v.minClickableXray >= 95 &&
-    v.a11y.pressed === 1 && v.a11y.tagsAreButtons && v.a11y.sectionSvg && v.a11y.diff && v.a11y.focusOnTitle && v.a11y.focusReturned && v.keepsViewOnResize &&
+    v.a11y.pressed === 1 && v.a11y.tagsAreButtons && v.a11y.sectionSvg && v.a11y.diff && v.a11y.pictos && v.a11y.focusOnTitle && v.a11y.focusReturned && v.keepsViewOnResize &&
     v.facilities.count > 0 && !v.facilities.mismatch.length && !v.facilities.tooClose.length && !v.facilities.cardProblems.length && !v.facilities.badMatrix.length && !v.hudOverflow && !v.pinOverlap.length && v.move.pass) &&
     report.reducedMotionPaused;
   console.log(JSON.stringify(report, null, 1));

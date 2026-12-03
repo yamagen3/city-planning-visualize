@@ -1192,7 +1192,7 @@
       ZONE_ORDER.filter(z => ZONES[z].group === g).forEach(z => {
         const b = document.createElement('button');
         b.type = 'button'; b.style.setProperty('--zc', ZONES[z].color);
-        b.innerHTML = `<span class="sw"></span><span>${ZONES[z].name}</span><small>${ZBLOCKS[z].length}街区</small>`;
+        b.innerHTML = `<span class="sw">${zonePicto(z)}</span><span>${ZONES[z].name}</span><small>${ZBLOCKS[z].length}街区</small>`;
         b.setAttribute('aria-pressed', 'false');
         b.addEventListener('click', () => { select(selected === z ? null : z, b); if (selected) ensureVisible(z); });
         const hv = on => () => { hovered = on ? z : (hovered === z ? null : hovered); };
@@ -1250,7 +1250,7 @@
   function buildTags() {
     ZONE_ORDER.forEach(z => {
       const t = document.createElement('button');
-      t.type = 'button'; t.className = 'tag'; t.style.setProperty('--zc', ZONES[z].color); t.textContent = ZONES[z].short;
+      t.type = 'button'; t.className = 'tag'; t.style.setProperty('--zc', ZONES[z].color); t.innerHTML = `<span class="zp">${zonePicto(z)}</span>${ZONES[z].short}`;
       t.title = ZONES[z].name;
       t.setAttribute('aria-label', ZONES[z].name);
       t.addEventListener('click', () => select(selected === z ? null : z, t));
@@ -1403,14 +1403,14 @@
     Object.entries(FACILITIES).forEach(([f, F]) => {
       if (!FAC_OBJS[f]) return;
       const pin = document.createElement('button');
-      pin.type = 'button'; pin.className = 'pin'; pin.textContent = F.icon;
+      pin.type = 'button'; pin.className = 'pin'; pin.innerHTML = facPicto(f);
       pin.style.setProperty('--fc', F.color);
       pin.setAttribute('aria-label', F.name); pin.title = F.name;
       pin.addEventListener('click', () => selectFac(selectedFac === f ? null : f, pin));
       pin.dataset.f = f; tagsEl.appendChild(pin); pinEls[f] = pin;
       const b = document.createElement('button');
       b.type = 'button'; b.style.setProperty('--fc', F.color); b.setAttribute('aria-pressed', 'false');
-      b.innerHTML = `<span class="ficon">${F.icon}</span><span>${F.name}</span>`;
+      b.innerHTML = `<span class="ficon">${facPicto(f)}</span><span>${F.name}</span>`;
       b.addEventListener('click', () => { selectFac(selectedFac === f ? null : f, b); if (selectedFac) ensureVisibleAt(facAnchor(f)); });
       list.appendChild(b); facBtns[f] = b;
     });
@@ -1433,7 +1433,7 @@
     card.innerHTML = `
       <header>
         <span class="group">施設</span>
-        <h3 id="cardTitle" tabindex="-1"><span class="ficon big">${F.icon}</span>${esc(F.name)}</h3>
+        <h3 id="cardTitle" tabindex="-1"><span class="ficon big">${facPicto(f)}</span>${esc(F.name)}</h3>
         <button class="close" type="button" aria-label="閉じる">×</button>
       </header>
       <section><h4>建てられる用途地域（地図にも色で表示）</h4>
@@ -1525,7 +1525,7 @@
     const pts = ZONE_ORDER.map(z => { const r = REP[z]; const [sx, sy] = toScreen(...W(r.x, r.y, 0)); return { z, sx, sy, h: 30 }; });
     const placed = [];
     pts.slice().sort((a, b) => b.sy - a.sy).forEach(p => {
-      const w = 34 + ZONES[p.z].short.length * 11;
+      const w = 44 + ZONES[p.z].short.length * 11; // 図記号14px＋余白を含む
       let guard = 0;
       while (guard++ < 6 && placed.some(q => Math.abs(q.sx - p.sx) < (q.w + w) / 2 + 4 && Math.abs((q.sy - q.h) - (p.sy - p.h)) < 24)) p.h += 24;
       p.w = w; placed.push(p);
