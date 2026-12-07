@@ -53,14 +53,21 @@
   // ---------- 盤面と指標 ----------
   function baseGrid(sc, zone) {
     const g = sc.grid.map(row => row.map(c => Object.assign({}, c)));
-    if (zone && g[1] && g[1][1]) g[1][1].z = zone; // 選んだ生まれの地域を自宅区画に反映
+    const ov = altOf(sc, zone);
+    if (zone && g[1] && g[1][1]) g[1][1].z = ov.homeZone || zone; // 選んだ生まれの地域を自宅区画に反映
     return g;
+  }
+  // 2番目以降の生まれを選んだときの差し替え（scenarios.js の alt[zone]）
+  function altOf(sc, zone) { return (zone && zone !== sc.births[0] && sc.alt && sc.alt[zone]) || {}; }
+  function chapterFor(sc, zone, i) {
+    const ch = sc.chapters[i], o = (altOf(sc, zone).chapters || {})[ch.id];
+    return o ? Object.assign({}, ch, o) : ch;
   }
   function gridAt(sc, zone, path, step) {
     const g = baseGrid(sc, zone);
     const changed = new Set();
     for (let s = 0; s <= step && s < path.length; s++) {
-      for (const ch of sc.chapters[path[s]].changes || []) {
+      for (const ch of chapterFor(sc, zone, path[s]).changes || []) {
         const [r, c] = ch.at || [];
         if (!g[r] || !g[r][c]) continue;
         const cell = g[r][c];
@@ -346,7 +353,8 @@
     const sc = byId(state.id);
     const { path, complete } = buildPath(sc, state.choices);
     const step = Math.min(state.step, path.length - 1);
-    const ch = sc.chapters[path[step]];
+    const ch = chapterFor(sc, state.zone, path[step]);
+    const family = altOf(sc, state.zone).family || sc.family;
     const { g, changed } = gridAt(sc, state.zone, path, step);
     const cur = metersAt(sc, path, step);
     const prev = step > 0 ? metersAt(sc, path, step - 1) : metersAt(sc, [], -1);
@@ -365,7 +373,7 @@
       <section class="sim-panel sim-story">
         <p class="sim-when"><span class="yr">${esc(ch.year)}年</span><span class="age">あなたは${esc(age)}歳</span><span class="st">${esc(sc.title)}</span></p>
         <h2 id="chTitle" tabindex="-1">${esc(ch.title)}</h2>
-        ${step === 0 && sc.family ? `<p class="family">${esc(sc.family)}</p>` : ''}
+        ${step === 0 && family ? `<p class="family">${esc(family)}</p>` : ''}
         <p class="text">${esc(ch.text)}</p>
         ${meterBars(cur, prev)}
         ${lawBox(ch, g, sc, path)}

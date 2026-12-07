@@ -27,6 +27,12 @@ function checkData() {
     if (!(s.births || []).length) probs.push(`${P}: births が空`);
     for (const z of s.births || []) if (!ZONES[z]) probs.push(`${P}: births の地域 '${z}' が ZONES にない`);
     if ((s.births || []).includes('M')) probs.push(`${P}: 工業専用地域(M)に生まれる設定`);
+    // 2番目以降の生まれには、本文を地域に合わせる差し替え（alt）が必要
+    for (const z of (s.births || []).slice(1)) {
+      const a = (s.alt || {})[z];
+      if (!a) { probs.push(`${P}: 生まれ '${z}' の alt（本文の差し替え）がない`); continue; }
+      for (const id of Object.keys(a.chapters || {})) if (!s.chapters.some(c => c.id === id)) probs.push(`${P}: alt.${z} の章 '${id}' が存在しない`);
+    }
     if (!['good', 'bad', 'mixed'].includes(s.tone)) probs.push(`${P}: tone '${s.tone}' が不正`);
     if (!Array.isArray(s.grid) || s.grid.length !== 3 || s.grid.some(r => !Array.isArray(r) || r.length !== 3)) probs.push(`${P}: grid が 3x3 でない`);
     else s.grid.forEach((row, r) => row.forEach((c, cc) => {
