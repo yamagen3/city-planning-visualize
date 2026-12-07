@@ -1,2 +1,4 @@
 .verify/
 node_modules/
+dist/
+.vercel/

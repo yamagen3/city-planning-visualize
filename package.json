@@ -3,6 +3,7 @@
   "private": true,
   "description": "用途地域ミニチュアジオラマ",
   "scripts": {
+    "build": "node tools/build.js",
     "verify": "node tools/verify.js"
   },
   "devDependencies": {

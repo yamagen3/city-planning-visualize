@@ -23,12 +23,12 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      # 公開に必要なファイルだけを集める（検証スクリプトや記録は含めない）
-      - name: Collect site files
-        run: |
-          mkdir _site
-          cp -r index.html css js _site/
-          touch _site/.nojekyll
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      # 公開に必要なファイルだけを集める（検証スクリプトや記録は含めない。Vercel と同じ手順）
+      - name: Build site
+        run: node tools/build.js _site
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
