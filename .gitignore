@@ -1,4 +1,5 @@
 .verify/
+.verify-sim/
 node_modules/
 dist/
 .vercel/

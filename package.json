@@ -4,7 +4,8 @@
   "description": "用途地域ミニチュアジオラマ",
   "scripts": {
     "build": "node tools/build.js",
-    "verify": "node tools/verify.js"
+    "verify": "node tools/verify.js",
+    "verify:sim": "node tools/verify-sim.js"
   },
   "devDependencies": {
     "playwright": "^1.40.0"
