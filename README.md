@@ -4,9 +4,26 @@
 
 ## 使い方
 
-`index.html` をブラウザで開くだけで動きます（ビルド不要・外部ライブラリなし）。GitHub Pages でもそのまま公開できます。
+`index.html` をブラウザで開くだけで動きます（ビルド不要・外部ライブラリなし）。
 
-公開する場合は、リポジトリの Settings → Pages → Build and deployment の Source を「GitHub Actions」にしてください。`main` に変更が入るたびに `.github/workflows/pages.yml` が `index.html`・`css/`・`js/` を公開し、`https://yamagen3.github.io/city-planning-visualize/` で見られるようになります。
+## 公開（ホスティング）
+
+公開用のファイル（`index.html`・`css/`・`js/`）は `npm run build`（= `node tools/build.js`）で `dist/` に集められます。依存パッケージのインストールは不要で、どの静的ホスティングでも `dist/` をそのまま置けば動きます。パスはすべて相対パスなので、ドメイン直下でもサブパス配下でも動きます。
+
+### Vercel
+
+1. Vercel で「Add New → Project」からこのリポジトリをインポート
+2. 設定はそのままで Deploy（`vercel.json` で Framework なし・インストール省略・ビルド `node tools/build.js`・出力 `dist` を指定済み）
+
+以後は `main` への push で本番、ほかのブランチや PR でプレビューが自動で作られます。CLI なら `npx vercel`（本番は `npx vercel --prod`）でも公開できます。
+
+### GitHub Pages
+
+リポジトリの Settings → Pages → Build and deployment の Source を「GitHub Actions」にしてください。`main` に変更が入るたびに `.github/workflows/pages.yml` が同じビルド手順で公開し、`https://yamagen3.github.io/city-planning-visualize/` で見られるようになります。
+
+### そのほか（Netlify・Cloudflare Pages など）
+
+ビルドコマンドに `node tools/build.js`、公開ディレクトリに `dist` を指定してください。
 
 - ドラッグで移動、ホイール／ピンチで拡大縮小
 - 街区やラベル、右の一覧から地域を選ぶと、リーダーライン付きの解説カードを表示
@@ -33,5 +50,7 @@ Playwright（Chromium）でPC幅・スマホ幅を開き、コンソールエラ
 - `js/zones.js` 用途地域のデータ（目的・建ぺい率・容積率・建てられる用途など）と隣接ルール
 - `js/main.js` 街区の生成・描画、車・人・電車・船・煙のアニメーション、選択UI
 - `css/style.css` レイアウト
+- `tools/build.js` 公開用ファイルを `dist/` に集めるビルド
+- `vercel.json` Vercel の設定
 
 ※ 内容は学習用の要約です。実際の規制は各自治体の都市計画で確認してください。
