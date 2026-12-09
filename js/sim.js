@@ -261,16 +261,21 @@
     const info = state.info === 'M' ? `<div class="sim-mnote" role="status"><h3>工業専用地域には生まれられません</h3>
       <p>工業専用地域は、工業の利便を増進するための地域で、<strong>住宅は建てられません（寮・寄宿舎も不可）</strong>。店舗・飲食店、学校、病院、老人ホームなども建てられないため、ここで「生まれ育つ」ことは原則として起こりません。</p>
       <p>大きな工場やコンビナートが並ぶ臨海部などに指定されます。用途地域は「何を建ててよいか」で街の役割を分けている、ということがよく分かる地域です。</p></div>` : '';
-    const list = LIST.map(s => `<li><button type="button" class="sim-scard" data-start="${esc(s.id)}">
+    const card = s => `<li><button type="button" class="sim-scard" data-start="${esc(s.id)}">
       <span class="t">${esc(s.title)}</span>${toneBadge(s.tone)}
-      <span class="pl">${esc(s.place)}</span><span class="zs">${(s.births || []).map(z => `<i style="--zc:${zcolor(z)}" title="${esc(zname(z))}"></i>`).join('')}${esc((s.births || []).map(z => ZONES[z] ? ZONES[z].short : z).join('・'))}</span></button></li>`).join('');
+      <span class="pl">${esc(s.place)}</span><span class="zs">${(s.births || []).map(z => `<i style="--zc:${zcolor(z)}" title="${esc(zname(z))}"></i>`).join('')}${esc((s.births || []).map(z => ZONES[z] ? ZONES[z].short : z).join('・'))}</span></button></li>`;
+    // 地方ごとにまとめて表示（region がなければ「その他」）
+    const regions = [];
+    for (const s of LIST) { const r = s.region || 'その他'; if (!regions.includes(r)) regions.push(r); }
+    if (typeof SIM_REGIONS !== 'undefined') regions.sort((a, b) => (SIM_REGIONS.indexOf(a) + 1 || 99) - (SIM_REGIONS.indexOf(b) + 1 || 99));
+    const list = regions.map(r => `<h3 class="sim-region">${esc(r)}</h3><ul class="sim-slist">${LIST.filter(s => (s.region || 'その他') === r).map(card).join('')}</ul>`).join('');
     app.innerHTML = `<section class="sim-panel sim-intro">
       <h2>どこに生まれますか？</h2>
       <p>生まれる場所＝用途地域を選ぶと、現実の都市開発を参考にした物語で、あなたの家のまわりが数十年でどう変わるかを体験できます。用途地域ごとに、建てられるもの・建てられないものが決まっています。</p>
       ${HAS_DATA ? '' : '<p class="sim-warn">シナリオのデータ（js/scenarios.js）を読み込めませんでした。</p>'}
       <div class="sim-zones">${btns}</div>${info}
     </section>
-    <section class="sim-panel"><h2>シナリオ一覧</h2><ul class="sim-slist">${list}</ul></section>`;
+    <section class="sim-panel"><h2>シナリオ一覧</h2>${list}</section>`;
     app.querySelectorAll('[data-zone]').forEach(b => b.addEventListener('click', () => chooseZone(b.dataset.zone)));
     app.querySelectorAll('[data-start]').forEach(b => b.addEventListener('click', () => start(b.dataset.start)));
     if (state.info === 'M') app.querySelector('.sim-mnote').scrollIntoView({ block: 'nearest' });

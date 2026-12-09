@@ -184,3 +184,7 @@ body.sim { display: block; overflow-x: hidden; }
   .sim-btn.primary { color: #0f1720; }
 }
 .sim-born + h2 { margin-top: 6px !important; }
+
+/* シナリオ一覧の地方見出し */
+.sim-region { font-size: 14px; margin: 16px 0 8px; color: var(--ink-2); border-left: 4px solid var(--accent); padding-left: 8px; }
+.sim-region:first-of-type { margin-top: 4px; }
