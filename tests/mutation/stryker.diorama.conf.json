@@ -1,0 +1,15 @@
+{
+  "$schema": "../../node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "_comment": "ジオラマ（js/main.js）のミューテーションテスト。絵を描くだけの部分は除き、クリック判定・カメラ・選択・施設の距離・隣接チェック・リサイズなどを対象にする",
+  "testRunner": "command",
+  "commandRunner": { "command": "npx playwright test tests/e2e/diorama.spec.js --project=desktop --reporter=dot -x --workers=2" },
+  "mutate": ["js/main.js:166-205", "js/main.js:698-728", "js/main.js:797-830", "js/main.js:863-867", "js/main.js:1037-1574", "js/main.js:1671-1678"],
+  "coverageAnalysis": "off",
+  "concurrency": 2,
+  "timeoutMS": 20000,
+  "reporters": ["progress", "clear-text", "html", "json"],
+  "htmlReporter": { "fileName": "reports/mutation/diorama.html" },
+  "jsonReporter": { "fileName": "reports/mutation/diorama.json" },
+  "tempDirName": ".stryker-tmp",
+  "ignorePatterns": ["reports", "test-results", ".verify", ".verify-sim", "dist", "docs", "tools/posters"]
+}

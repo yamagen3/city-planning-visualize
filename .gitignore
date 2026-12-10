@@ -3,3 +3,8 @@
 node_modules/
 dist/
 .vercel/
+.stryker-tmp/
+reports/
+test-results/
+playwright-report/
+.verify-evidence/
