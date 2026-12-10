@@ -86,13 +86,14 @@ body.sim { display: block; overflow-x: hidden; }
   background: radial-gradient(ellipse at 50% 40%, var(--stage-top), var(--stage-bottom)); --px: 0; --py: 0; }
 /* 背景ポスター：模型より大きく置き、マウスと逆に少し動かして奥行きを出す */
 .sim-bg { position: absolute; inset: -5%; z-index: -2; background: center 38% / cover no-repeat;
-  transform: translate3d(calc(var(--px) * -14px), calc(var(--py) * -9px), 0); transition: transform .35s ease-out, filter .6s; }
-.sim-stage[data-era="old"] .sim-bg { filter: sepia(.6) saturate(.75) contrast(.92) brightness(1.04); }
-.sim-stage[data-era="mid"] .sim-bg { filter: sepia(.28) saturate(.9); }
+  transform: translate3d(calc(var(--px) * -14px), calc(var(--py) * -9px), 0); transition: transform .35s ease-out, filter .6s; filter: blur(1.4px) saturate(.92); }
+/* 年代で色調を変える（古いほどセピア） */
+.sim-stage[data-era="old"] .sim-bg { filter: blur(1.4px) sepia(.6) saturate(.75) contrast(.92) brightness(1.04); }
+.sim-stage[data-era="mid"] .sim-bg { filter: blur(1.4px) sepia(.28) saturate(.85); }
 /* 模型の足元を明るくして浮かせる＋紙の粒子 */
 .sim-stage::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
-  background: radial-gradient(ellipse 62% 40% at 50% 70%, rgba(255, 249, 236, .62), rgba(255, 249, 236, 0) 72%),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0) 55%, rgba(244, 236, 220, .35)); }
+  background: radial-gradient(ellipse 60% 38% at 50% 68%, rgba(255, 249, 236, .7), rgba(255, 249, 236, 0) 75%),
+    linear-gradient(to bottom, rgba(255, 252, 244, .08), rgba(255, 252, 244, 0) 40%, rgba(240, 232, 216, .45) 78%, rgba(240, 232, 216, .6)); }
 .sim-stage::after { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .22; mix-blend-mode: multiply;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .3 0 0 0 0 .25 0 0 0 0 .2 0 0 0 1.1 -.2'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E"); }
 .sim-svg { display: block; width: 100%; height: auto; max-height: 68vh; position: relative;
@@ -107,7 +108,8 @@ body.sim { display: block; overflow-x: hidden; }
 .sim-svg .fl { fill: none; stroke: rgba(0, 0, 0, .14); stroke-width: .8; }
 .sim-svg .rim { fill: none; stroke: rgba(255, 255, 255, .6); stroke-width: .9; stroke-linejoin: round; }
 .sim-svg .lane { stroke: #f1ede4; stroke-width: 1; stroke-dasharray: 5 6; opacity: .75; }
-.sim-svg .shadows { fill: #0b1424; opacity: .2; pointer-events: none; }
+.sim-svg .shadows { fill: #0b1424; opacity: .26; pointer-events: none; }
+.sim-svg .compass { paint-order: stroke; stroke: rgba(255, 250, 240, .85); stroke-width: 3px; fill: #2a2f38; }
 .sim-svg .smoke { fill: #eef1f4; opacity: .75; animation: simSmoke 4s ease-in-out infinite; }
 .sim-svg .smoke.s2 { animation-delay: -2s; }
 @keyframes simSmoke { 0%, 100% { transform: translate(0, 0); opacity: .75; } 50% { transform: translate(4px, -5px); opacity: .45; } }
@@ -125,7 +127,7 @@ body.sim { display: block; overflow-x: hidden; }
 .sim-svg .homepin path { fill: #d6336c; stroke: #fff; stroke-width: 1.5; }
 .sim-svg .homepin rect { fill: #d6336c; }
 .sim-svg .homepin text { fill: #fff; font-size: 10px; font-weight: 800; text-anchor: middle; }
-.sim-svg .compass { fill: var(--ink-2); font-size: 11px; font-weight: 700; }
+.sim-svg .compass { font-size: 12px; font-weight: 700; }
 .sim-svg text { pointer-events: none; font-family: inherit; }
 .sim-svg .flabel, .sim-svg .newtag, .sim-svg .homepin { pointer-events: none; }
 .sim-tip { position: absolute; pointer-events: none; z-index: 2; font-size: 12px; padding: 6px 9px; border-radius: 8px; max-width: 240px;
@@ -253,4 +255,15 @@ body.sim { display: block; overflow-x: hidden; }
 @media (prefers-reduced-motion: reduce) {
   .sim-hero .track { animation: none; }
   .sim-scard .th img { transition: none; }
+}
+
+@media (prefers-color-scheme: dark) {
+  .sim-bg { filter: blur(1.4px) saturate(.85) brightness(.62); }
+  .sim-stage[data-era="old"] .sim-bg { filter: blur(1.4px) sepia(.6) saturate(.7) brightness(.6); }
+  .sim-stage[data-era="mid"] .sim-bg { filter: blur(1.4px) sepia(.28) saturate(.8) brightness(.6); }
+  .sim-stage::before { background: radial-gradient(ellipse 60% 38% at 50% 68%, rgba(120, 140, 170, .28), rgba(0, 0, 0, 0) 75%),
+    linear-gradient(to bottom, rgba(10, 14, 22, .1), rgba(10, 14, 22, 0) 40%, rgba(10, 14, 22, .45) 80%, rgba(10, 14, 22, .6)); }
+  .sim-stage::after { mix-blend-mode: soft-light; opacity: .3; }
+  .sim-svg .compass { stroke: rgba(15, 20, 28, .85); fill: #e6ebf2; }
+  .sim-hero { background: #0d0f12; }
 }

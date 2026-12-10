@@ -71,6 +71,7 @@ const overflow = p => p.evaluate(() => document.scrollingElement.scrollWidth - i
     const p = await browser.newPage({ viewport: vp });
     p.on('pageerror', e => report.errors.push(`${vname}: ${e.message}`));
     p.on('console', m => { if (m.type() === 'error') report.errors.push(`${vname}: ${m.text()}`); });
+    p.on('requestfailed', r => report.errors.push(`${vname}: 読み込み失敗 ${r.url()}`));
     await p.goto(url);
     await p.waitForTimeout(300);
     if (vname === 'desktop') report.dataProblems = await p.evaluate(checkData);
@@ -83,6 +84,10 @@ const overflow = p => p.evaluate(() => document.scrollingElement.scrollWidth - i
     const mNote = await p.locator('.sim-mnote').count();
     if (!mNote) report.errors.push(`${vname}: 工業専用地域の説明が出ない`);
     const ids = await p.evaluate(() => (typeof SCENARIOS === 'undefined' ? [] : SCENARIOS.map(s => s.id)));
+    // 背景とポスターの画像（tools/posters/make_posters.py で生成）がそろっているか
+    if (vname === 'desktop') for (const id of ids) for (const kind of ['bg', 'poster']) {
+      if (!fs.existsSync(path.join(__dirname, '..', 'img', 'sim', kind, `${id}.webp`))) report.dataProblems.push(`${id}: img/sim/${kind}/${id}.webp がない`);
+    }
     let midShot = false;
     for (const id of ids) {
       const r = { chapters: 0, reachedEnd: false, errors: [] };
@@ -100,7 +105,16 @@ const overflow = p => p.evaluate(() => document.scrollingElement.scrollWidth - i
         }));
         if (!chk.svg || chk.cells !== 9 || !chk.title) r.errors.push(`step ${st.step}: 描画不備 ${JSON.stringify(chk)}`);
         await ov(`${id} step ${st.step}`);
-        if (!midShot && st.step >= 1) { midShot = true; await shot(`mid-${id}-${st.step}`); }
+        if (!midShot && st.step >= 1) {
+          midShot = true;
+          // 建物の上にマウスを置いても区画の説明が出るか
+          const bb = await p.locator('.sim-svg .bld').first().boundingBox();
+          if (bb) {
+            await p.mouse.move(bb.x + bb.width / 2, bb.y + bb.height * .8);
+            if (vname === 'desktop' && await p.locator('.sim-tip').isHidden()) r.errors.push('建物の上でツールチップが出ない');
+          }
+          await shot(`mid-${id}-${st.step}`);
+        }
         if (chk.choices) await p.click('[data-choice]');  // 分岐は先頭の選択肢
         else await p.keyboard.press('ArrowRight');
         await p.waitForTimeout(40);
