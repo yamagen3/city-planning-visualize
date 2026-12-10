@@ -4,128 +4,172 @@ const SIM_ART = {
  "names": {
   "screen": "シルクスクリーン",
   "kosei": "構成主義（ソ連ポスター風）",
-  "mokuhan": "木版（浮世絵風）"
+  "mokuhan": "木版（浮世絵風）",
+  "noir": "フィルム・ノワール",
+  "blueprint": "設計図（青焼き）",
+  "isotype": "アイソタイプ（絵ことば）",
+  "circuit": "回路基板",
+  "retro": "レトロフューチャー（昭和の未来予想図）",
+  "punk": "パンクのコピー誌",
+  "swiss": "スイス・タイポグラフィ",
+  "midcentury": "ミッドセンチュリー・モダン",
+  "seed": "昔の種袋ラベル",
+  "deco": "アール・デコの旅行ポスター",
+  "jetage": "ジェット時代の航空広告",
+  "sports": "昔の野球ポスター",
+  "bingata": "紅型（びんがた）風",
+  "botanical": "植物図鑑の図版"
  },
  "cities": {
   "kunitachi": {
-   "def": "screen",
+   "def": "swiss",
    "has": [
-    "screen",
-    "kosei"
+    "swiss",
+    "noir",
+    "kosei",
+    "screen"
    ]
   },
   "nerima": {
-   "def": "screen",
+   "def": "seed",
    "has": [
-    "screen",
-    "kosei"
+    "seed",
+    "noir",
+    "kosei",
+    "screen"
    ]
   },
   "tama": {
-   "def": "screen",
+   "def": "midcentury",
    "has": [
-    "screen",
-    "kosei"
+    "midcentury",
+    "noir",
+    "kosei",
+    "screen"
    ]
   },
   "kosugi": {
    "def": "kosei",
    "has": [
-    "screen",
-    "kosei"
+    "kosei",
+    "noir",
+    "screen"
    ]
   },
   "shimokita": {
-   "def": "screen",
+   "def": "punk",
    "has": [
-    "screen",
-    "kosei"
+    "punk",
+    "noir",
+    "kosei",
+    "screen"
    ]
   },
   "toyama": {
-   "def": "mokuhan",
+   "def": "deco",
    "has": [
-    "screen",
+    "deco",
+    "noir",
     "kosei",
+    "screen",
     "mokuhan"
    ]
   },
   "ota": {
-   "def": "kosei",
+   "def": "blueprint",
    "has": [
-    "screen",
-    "kosei"
+    "blueprint",
+    "noir",
+    "kosei",
+    "screen"
    ]
   },
   "toyosu": {
    "def": "kosei",
    "has": [
-    "screen",
-    "kosei"
+    "kosei",
+    "noir",
+    "screen"
    ]
   },
   "logistics": {
-   "def": "kosei",
+   "def": "isotype",
    "has": [
-    "screen",
-    "kosei"
+    "isotype",
+    "noir",
+    "kosei",
+    "screen"
    ]
   },
   "kyoto": {
    "def": "mokuhan",
    "has": [
-    "screen",
+    "mokuhan",
+    "noir",
     "kosei",
-    "mokuhan"
+    "screen"
    ]
   },
   "yubari": {
-   "def": "kosei",
+   "def": "noir",
    "has": [
-    "screen",
-    "kosei"
+    "noir",
+    "kosei",
+    "screen"
    ]
   },
   "kitahiroshima": {
-   "def": "screen",
+   "def": "sports",
    "has": [
-    "screen",
-    "kosei"
+    "sports",
+    "noir",
+    "kosei",
+    "screen"
    ]
   },
   "nagoya": {
-   "def": "kosei",
+   "def": "retro",
    "has": [
-    "screen",
-    "kosei"
+    "retro",
+    "noir",
+    "kosei",
+    "screen"
    ]
   },
   "umekita": {
-   "def": "screen",
+   "def": "botanical",
    "has": [
-    "screen",
-    "kosei"
+    "botanical",
+    "noir",
+    "kosei",
+    "screen"
    ]
   },
   "tenjin": {
-   "def": "screen",
+   "def": "jetage",
    "has": [
-    "screen",
-    "kosei"
+    "jetage",
+    "noir",
+    "kosei",
+    "screen"
    ]
   },
   "kikuyo": {
-   "def": "kosei",
+   "def": "circuit",
    "has": [
-    "screen",
-    "kosei"
+    "circuit",
+    "noir",
+    "kosei",
+    "screen"
    ]
   },
   "naha": {
-   "def": "screen",
+   "def": "bingata",
    "has": [
-    "screen",
-    "kosei"
+    "bingata",
+    "noir",
+    "kosei",
+    "screen"
    ]
   }
  }

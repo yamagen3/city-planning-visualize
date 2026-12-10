@@ -286,9 +286,15 @@
   const posterUrl = sc => img('poster', sc);
   const thumbUrl = sc => img('thumb', sc);
   const posterSmall = sc => img('poster-s', sc);
-  function artPicker() {
-    const opts = [['auto', '街に合わせる（おすすめ）']].concat(Object.entries(ART.names).map(([k, v]) => [k, k === 'mokuhan' ? `${v}・京都と富山` : v]));
-    return `<label class="sim-art">ポスターの画風 <select data-art>${opts.map(([k, v]) => `<option value="${k}"${k === artPref ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select></label>`;
+  // 画風の選択肢：話の画面ではその街で選べるもの、一覧では全部の街に共通のもの
+  function artPicker(sc) {
+    const all = Object.keys(ART.names);
+    const common = all.filter(k => Object.values(ART.cities).every(c => c.has.includes(k)));
+    const keys = sc ? (ART.cities[sc.id] || { has: ['screen'] }).has : common;
+    const def = sc ? (ART.cities[sc.id] || {}).def : null;
+    const opts = [['auto', sc && def ? `街に合わせる（${ART.names[def]}）` : '街に合わせる（おすすめ）']].concat(keys.map(k => [k, ART.names[k]]));
+    const cur = keys.includes(artPref) ? artPref : 'auto';
+    return `<label class="sim-art">ポスターの作風 <select data-art>${opts.map(([k, v]) => `<option value="${k}"${k === cur ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select></label>`;
   }
   function bindArt() {
     const sel = app.querySelector('[data-art]');
@@ -453,7 +459,7 @@
       <section class="sim-panel sim-map" aria-label="家のまわりの地図">
         <div class="sim-maphead"><span class="sim-born" style="--zc:${zcolor(state.zone)}"><i></i>生まれ：${esc(zname(state.zone))}</span><span class="pl">${esc(sc.place)}</span></div>
         ${stage(sc, diorama(sc, g, changed), ch.year)}
-        <div class="sim-mapfoot">${legend(g)}${artPicker()}</div>
+        <div class="sim-mapfoot">${legend(g)}${artPicker(sc)}</div>
       </section>
       <section class="sim-panel sim-story">
         <p class="sim-when"><span class="yr">${esc(ch.year)}年</span><span class="age">あなたは${esc(age)}歳</span><span class="st">${esc(sc.title)}</span></p>
@@ -491,7 +497,7 @@
       <section class="sim-panel sim-map" aria-label="最後の家のまわり">
         <div class="sim-maphead"><span class="sim-born" style="--zc:${zcolor(state.zone)}"><i></i>生まれ：${esc(zname(state.zone))}</span><span class="pl">${esc(sc.place)}</span></div>
         ${stage(sc, diorama(sc, g, new Set()), lastCh ? lastCh.year : sc.birthYear, true)}
-        <div class="sim-mapfoot">${legend(g)}${artPicker()}</div>
+        <div class="sim-mapfoot">${legend(g)}${artPicker(sc)}</div>
       </section>
       <section class="sim-panel sim-story sim-ending">
         <p class="sim-when"><span class="yr">結末</span>${toneBadge(sc.tone)}${lastCh ? `<span class="age">${esc(lastCh.year)}年・${esc(age)}歳</span>` : ''}</p>
