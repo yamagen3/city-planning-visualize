@@ -1,0 +1,35 @@
+# プルリクエストと main への push で E2E テストを流す（ミューテーションテストは時間がかかるので手動実行のみ）
+name: E2E tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      mutation:
+        description: 'ミューテーションテストも実行する（1〜3時間）'
+        type: boolean
+        default: false
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test
+        env:
+          CI: '1'
+      - if: ${{ inputs.mutation }}
+        run: npm run test:mutation
+      - if: ${{ always() && inputs.mutation }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: mutation-report
+          path: reports/mutation
