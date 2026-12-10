@@ -571,12 +571,12 @@ def render(spec, W, H, text=None, seed=0):
         y = H * .06
         for ln in lines:
             tp.text((W * .08, y), ln, f_big, stroke=W * .0022)
-            y += f_big.size * 1.3
+            y += f_big.size * 1.18
         t2.rect(W * .08, y + W * .01, W * .2, y + W * .022)
         t2.text((W * .08, y + W * .05), text['years'], f_mid, stroke=W * .0012)
         plates['near'].text((W * .08, H * .955), text['place'], f_sm, v=0, anchor='ls', stroke=W * .0006)
         plates['near'].text((W * .92, H * .955), text['romaji'], f_sm, v=0, anchor='rs', stroke=W * .0006)
-        sky_a *= 1 - tp.mask()
+        sky_a *= (1 - tp.mask()) * (1 - t2.mask())
 
     # 版ごとの網点・ベタ
     layers = []  # (インク色, アルファ)
@@ -657,12 +657,15 @@ def s_kunitachi(sc, P, r):
     sc.hills(P['far'], sc.hy - 30 * u, 50 * u, 2)
     skyline(sc, P['mid'], r, sc.hy, 30, 70, 30, 60, ('h', 'b'))
     sc.slab(P['mid'], W * .58, 170 * u, 230 * u)  # 並木より高いマンション
-    sc.ground(P['near'], sc.hy + 4 * u)
-    sc.avenue(P['near'], W * .5, sc.hy)
-    for k in range(10):  # 中央の道（紙の色を残す）
+    sc.ground(P['far'], sc.hy + 4 * u)  # 地面は網点の淡い色、並木は濃いインクで
+    vx = W * .5
+    for side in (-1, 1):  # 歩道（紙の色）
+        P['far'].poly([(vx + side * 4 * u, sc.hy + 4 * u), (vx + side * 10 * u, sc.hy + 4 * u), (vx + side * W * .5, sc.H), (vx + side * W * .3, sc.H)], 0)
+    sc.avenue(P['near'], vx, sc.hy)
+    for k in range(10):  # 中央線
         t = (k + .5) / 10
         y = sc.hy + 8 * u + (sc.H - sc.hy) * t * t
-        P['near'].rect(W * .5 - (2 + 30 * t * t) * u, y, W * .5 + (2 + 30 * t * t) * u, y + (4 + 30 * t) * u, 0)
+        P['accent'].rect(vx - (1 + 6 * t * t) * u, y, vx + (1 + 6 * t * t) * u, y + (4 + 30 * t) * u)
 
 
 def s_nerima(sc, P, r):
@@ -687,6 +690,9 @@ def s_tama(sc, P, r):
     sc.hills(P['near'], sc.hy + 30 * u, 50 * u, 1.6, 2.2)
     for k in range(9):
         sc.tree(P['near'], W * (k + .3) / 9, r.uniform(18, 30) * u, sc.hy + 10 * u + r.uniform(0, 30) * u)
+    for k in range(6):  # 遊歩道の曲線
+        y = sc.hy + 70 * u + k ** 1.5 * 26 * u
+        P['near'].line([(W * x / 20, y + 14 * u * math.sin(x / 3 + k)) for x in range(21)], (1.5 + k * .6) * u, 0)
 
 
 def s_kosugi(sc, P, r):
@@ -797,6 +803,7 @@ def s_kitahiroshima(sc, P, r):
             continue
         sc.conifer(P['near'], x, 46 * u, r.uniform(110, 170) * u)
     sc.ground(P['near'], sc.hy)
+    sc.floor(P['near'], W * .55, rays=12, rows=8)
 
 
 def s_nagoya(sc, P, r):
@@ -818,6 +825,9 @@ def s_umekita(sc, P, r):
     sc.hills(P['near'], sc.hy + 40 * u, 30 * u, 1.2)
     for k in range(8):
         sc.tree(P['near'], W * (k + .4) / 8, r.uniform(40, 70) * u, sc.hy + 60 * u)
+    for k in range(5):  # 芝生の刈り目
+        y = sc.hy + 80 * u + k ** 1.6 * 22 * u
+        P['near'].rect(0, y, W, y + (2 + k) * u, 0)
 
 
 def s_tenjin(sc, P, r):

@@ -202,10 +202,12 @@
         s = poly([[x + .02, y + .3], [x + .98, y + .3], [x + .98, y + .7], [x + .02, y + .7]], '#9b8f80');
         for (let k = 0; k < 9; k++) { const xx = x + .07 + k * .108; s += `<polyline points="${pts([[xx, y + .33], [xx, y + .67]])}" stroke="#5b4a3a" stroke-width="2.5"/>`; }
         s += `<polyline points="${pts([[x + .02, y + .42, 1], [x + .98, y + .42, 1]])}" stroke="#3a3f47" stroke-width="1.8"/><polyline points="${pts([[x + .02, y + .58, 1], [x + .98, y + .58, 1]])}" stroke="#3a3f47" stroke-width="1.8"/>`;
+        s += `<g class="train">${box(x + .04, y + .38, x + .46, y + .62, 11, '#e9eef2', 1, true)}${poly([[x + .04, y + .62, 4], [x + .46, y + .62, 4], [x + .46, y + .62, 6], [x + .04, y + .62, 6]], '#2b8a5a')}</g>`;
         top = 3; break;
       case 'road':
         s = poly([[x + .02, y + .25], [x + .98, y + .25], [x + .98, y + .75], [x + .02, y + .75]], '#5f6672') +
           `<polyline points="${pts([[x + .05, y + .5], [x + .95, y + .5]])}" stroke="#f4f4f4" stroke-width="1.5" stroke-dasharray="6 5"/>`;
+        s += `<g class="car">${box(x + .08, y + .3, x + .26, y + .44, 7, '#d64545', 0)}</g><g class="car c2">${box(x + .6, y + .56, x + .78, y + .7, 7, '#f2f2ee', 0)}</g>`;
         s += tree(x + .15, y + .15, .7) + tree(x + .55, y + .15, .7) + tree(x + .3, y + .87, .7) + tree(x + .75, y + .87, .7);
         top = 14; break;
       default: // vacant
@@ -249,7 +251,7 @@
       tiles.push(t + '</g>');
       blds.push(`<g class="bld${isNew ? ' chg' : ''}" data-r="${r}" data-c="${c}">${b.svg}</g>`);
       const [cx, cy] = P(x + .5, y + .5, b.top);
-      if (f) tags.push(`<g class="flabel" transform="translate(${cx.toFixed(1)},${(cy - 6).toFixed(1)})" aria-hidden="true"><rect x="-15" y="-10" width="30" height="15" rx="3"/><text y="1.5">${f}F</text></g>`);
+      if (f) tags.push(`<g class="flabel${f <= 2 && !isNew ? ' sm' : ''}" transform="translate(${cx.toFixed(1)},${(cy - 6).toFixed(1)})" aria-hidden="true"><rect x="-15" y="-10" width="30" height="15" rx="3"/><text y="1.5">${f}F</text></g>`);
       if (isNew) { const ty = cy - (f ? 26 : 10) - (isHome ? 46 : 0); tags.push(`<g class="newtag" transform="translate(${cx.toFixed(1)},${ty.toFixed(1)})" aria-hidden="true"><rect x="-18" y="-10" width="36" height="15" rx="7.5"/><text y="1.5">変化</text></g>`); }
       if (isHome) { const hy = cy - (f ? 18 : 6); tags.push(`<g class="homepin" transform="translate(${cx.toFixed(1)},${hy.toFixed(1)})" aria-hidden="true"><path d="M0 0 L-6 -10 A8 8 0 1 1 6 -10 Z"/><circle cy="-13" r="3" fill="#fff"/><rect x="-30" y="-40" width="60" height="16" rx="8"/><text y="-28.5">あなたの家</text></g>`); }
     }
@@ -274,8 +276,8 @@
   const bgUrl = sc => `img/sim/bg/${encodeURIComponent(sc.id)}.webp`;
   const posterUrl = sc => `img/sim/poster/${encodeURIComponent(sc.id)}.webp`;
   const era = y => (y < 1975 ? 'old' : y < 1995 ? 'mid' : 'new');
-  function stage(sc, svg, year) {
-    return `<div class="sim-stage" data-era="${era(year)}"><div class="sim-bg" aria-hidden="true" style="background-image:url('${bgUrl(sc)}')"></div>${svg}<div class="sim-tip" hidden></div></div>`;
+  function stage(sc, svg, year, dusk) {
+    return `<div class="sim-stage${dusk ? ' dusk' : ''}" data-era="${era(year)}"><div class="sim-bg" aria-hidden="true" style="background-image:url('${bgUrl(sc)}')"></div>${svg}<div class="sim-tip" hidden></div></div>`;
   }
 
   function legend(grid) {
@@ -460,7 +462,7 @@
     <div class="sim-play">
       <section class="sim-panel sim-map" aria-label="最後の家のまわり">
         <div class="sim-maphead"><span class="sim-born" style="--zc:${zcolor(state.zone)}"><i></i>生まれ：${esc(zname(state.zone))}</span><span class="pl">${esc(sc.place)}</span></div>
-        ${stage(sc, diorama(sc, g, new Set()), lastCh ? lastCh.year : sc.birthYear)}
+        ${stage(sc, diorama(sc, g, new Set()), lastCh ? lastCh.year : sc.birthYear, true)}
         ${legend(g)}
       </section>
       <section class="sim-panel sim-story sim-ending">
