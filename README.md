@@ -41,6 +41,8 @@ pip install numpy pillow
 npm run posters          # = python3 tools/posters/make_posters.py
 ```
 
+日本語フォントは IPAゴシック・Noto Sans CJK・ヒラギノ・游ゴシック・メイリオなどを自動で探します。見つからないときは `POSTER_FONT=/path/to/font.ttc npm run posters` のように指定してください。
+
 ## 街の構成
 
 西の田園住居・低層住宅地 → 中高層住宅 → 住居地域 → 駅前の商業地域 → 東の港の工業地域、と用途が段階的に変わるよう配置しています。

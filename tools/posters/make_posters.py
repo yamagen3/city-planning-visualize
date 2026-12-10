@@ -26,7 +26,29 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
-FONT = '/usr/share/fonts/opentype/ipafont-gothic/ipag.ttf'
+# 日本語フォント：環境変数 POSTER_FONT を優先し、なければ OS ごとのよくある場所を探す
+FONT_CANDIDATES = [
+    '/usr/share/fonts/opentype/ipafont-gothic/ipag.ttf',
+    '/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc',
+    '/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc',
+    '/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc',
+    '/System/Library/Fonts/ヒラギノ角ゴシック W6.ttc',
+    '/System/Library/Fonts/Hiragino Sans GB.ttc',
+    'C:/Windows/Fonts/YuGothB.ttc',
+    'C:/Windows/Fonts/meiryo.ttc',
+    'C:/Windows/Fonts/msgothic.ttc',
+]
+
+
+def find_font():
+    env = os.environ.get('POSTER_FONT')
+    for f in ([env] if env else []) + FONT_CANDIDATES:
+        if f and os.path.exists(f):
+            return f
+    sys.exit('日本語フォントが見つかりません。環境変数 POSTER_FONT にフォントファイル（.ttf/.ttc/.otf）のパスを指定してください。')
+
+
+FONT = None  # main() で find_font() の結果を入れる
 
 # リソグラフのインク色に近い色
 INK = {
@@ -903,6 +925,8 @@ def load_scenarios():
 
 
 def main():
+    global FONT
+    FONT = find_font()
     out = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else os.path.join(ROOT, 'img', 'sim')
     only = set(sys.argv[2:])
     os.makedirs(os.path.join(out, 'bg'), exist_ok=True)
