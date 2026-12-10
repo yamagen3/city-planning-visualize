@@ -85,8 +85,17 @@ const overflow = p => p.evaluate(() => document.scrollingElement.scrollWidth - i
     if (!mNote) report.errors.push(`${vname}: 工業専用地域の説明が出ない`);
     const ids = await p.evaluate(() => (typeof SCENARIOS === 'undefined' ? [] : SCENARIOS.map(s => s.id)));
     // 背景とポスターの画像（tools/posters/make_posters.py で生成）がそろっているか
-    if (vname === 'desktop') for (const id of ids) for (const kind of ['bg', 'poster', 'thumb', 'poster-s']) {
-      if (!fs.existsSync(path.join(__dirname, '..', 'img', 'sim', kind, `${id}.webp`))) report.dataProblems.push(`${id}: img/sim/${kind}/${id}.webp がない`);
+    if (vname === 'desktop') {
+      const art = await p.evaluate(() => (typeof SIM_ART === 'undefined' ? null : SIM_ART));
+      if (!art) report.dataProblems.push('js/posters.js（SIM_ART）が読み込めない');
+      else for (const id of ids) {
+        const c = art.cities[id];
+        if (!c || !c.has.includes(c.def)) { report.dataProblems.push(`${id}: SIM_ART に画風の設定がない`); continue; }
+        for (const st of c.has) for (const kind of ['bg', 'poster', 'thumb', 'poster-s']) {
+          const f = path.join(__dirname, '..', 'img', 'sim', kind, `${id}.${st}.webp`);
+          if (!fs.existsSync(f)) report.dataProblems.push(`${id}: img/sim/${kind}/${id}.${st}.webp がない`);
+        }
+      }
     }
     let midShot = false;
     for (const id of ids) {

@@ -273,10 +273,33 @@
   }
 
   // ジオラマの舞台：背景ポスター（話ごと）＋年代の色調＋ジオラマ
-  const bgUrl = sc => `img/sim/bg/${encodeURIComponent(sc.id)}.webp`;
-  const posterUrl = sc => `img/sim/poster/${encodeURIComponent(sc.id)}.webp`;
-  const thumbUrl = sc => `img/sim/thumb/${encodeURIComponent(sc.id)}.webp`;
-  const posterSmall = sc => `img/sim/poster-s/${encodeURIComponent(sc.id)}.webp`;
+  // 画風：auto＝街のイメージに合わせた既定（js/posters.js）。選んだ画風がない街は既定に戻す
+  const ART = typeof SIM_ART !== 'undefined' ? SIM_ART : { names: { screen: 'シルクスクリーン' }, cities: {} };
+  let artPref = 'auto';
+  try { artPref = localStorage.getItem('simArt') || 'auto'; } catch (e) { /* 保存できない環境 */ }
+  function artOf(sc) {
+    const c = ART.cities[sc.id] || { def: 'screen', has: ['screen'] };
+    return artPref !== 'auto' && c.has.includes(artPref) ? artPref : c.def;
+  }
+  const img = (kind, sc) => `img/sim/${kind}/${encodeURIComponent(sc.id)}.${artOf(sc)}.webp`;
+  const bgUrl = sc => img('bg', sc);
+  const posterUrl = sc => img('poster', sc);
+  const thumbUrl = sc => img('thumb', sc);
+  const posterSmall = sc => img('poster-s', sc);
+  function artPicker() {
+    const opts = [['auto', '街に合わせる（おすすめ）']].concat(Object.entries(ART.names).map(([k, v]) => [k, k === 'mokuhan' ? `${v}・京都と富山` : v]));
+    return `<label class="sim-art">ポスターの画風 <select data-art>${opts.map(([k, v]) => `<option value="${k}"${k === artPref ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select></label>`;
+  }
+  function bindArt() {
+    const sel = app.querySelector('[data-art]');
+    if (!sel) return;
+    sel.addEventListener('change', () => {
+      artPref = sel.value;
+      try { localStorage.setItem('simArt', artPref); } catch (e) { /* 保存できない環境 */ }
+      render(false);
+      const again = app.querySelector('[data-art]'); if (again) again.focus();
+    });
+  }
   const era = y => (y < 1975 ? 'old' : y < 1995 ? 'mid' : 'new');
   function stage(sc, svg, year, dusk) {
     return `<div class="sim-stage${dusk ? ' dusk' : ''}" data-era="${era(year)}"><div class="sim-bg" aria-hidden="true" style="background-image:url('${bgUrl(sc)}')"></div>${svg}<div class="sim-tip" hidden></div></div>`;
@@ -329,10 +352,12 @@
       <p>生まれる場所＝用途地域を選ぶと、現実の都市開発を参考にした物語で、あなたの家のまわりが数十年でどう変わるかを体験できます。用途地域ごとに、建てられるもの・建てられないものが決まっています。</p>
       ${HAS_DATA ? '' : '<p class="sim-warn">シナリオのデータ（js/scenarios.js）を読み込めませんでした。</p>'}
       <div class="sim-zones">${btns}</div>${info}
+      <p class="sim-artrow">${artPicker()}</p>
     </section>
     <section class="sim-panel"><h2>シナリオ一覧</h2>${list}</section>`;
     app.querySelectorAll('[data-zone]').forEach(b => b.addEventListener('click', () => chooseZone(b.dataset.zone)));
     app.querySelectorAll('[data-start]').forEach(b => b.addEventListener('click', () => start(b.dataset.start)));
+    bindArt();
     if (state.info === 'M') app.querySelector('.sim-mnote').scrollIntoView({ block: 'nearest' });
   }
   function chooseZone(z) {
@@ -428,7 +453,7 @@
       <section class="sim-panel sim-map" aria-label="家のまわりの地図">
         <div class="sim-maphead"><span class="sim-born" style="--zc:${zcolor(state.zone)}"><i></i>生まれ：${esc(zname(state.zone))}</span><span class="pl">${esc(sc.place)}</span></div>
         ${stage(sc, diorama(sc, g, changed), ch.year)}
-        ${legend(g)}
+        <div class="sim-mapfoot">${legend(g)}${artPicker()}</div>
       </section>
       <section class="sim-panel sim-story">
         <p class="sim-when"><span class="yr">${esc(ch.year)}年</span><span class="age">あなたは${esc(age)}歳</span><span class="st">${esc(sc.title)}</span></p>
@@ -445,6 +470,7 @@
       </section>
     </div>`;
     bindCommon(sc);
+    bindArt();
     bindTips(g);
     const nb = app.querySelector('[data-next]'); if (nb) nb.addEventListener('click', () => go(step + 1));
     app.querySelector('[data-prev]').addEventListener('click', () => go(step - 1));
@@ -465,13 +491,13 @@
       <section class="sim-panel sim-map" aria-label="最後の家のまわり">
         <div class="sim-maphead"><span class="sim-born" style="--zc:${zcolor(state.zone)}"><i></i>生まれ：${esc(zname(state.zone))}</span><span class="pl">${esc(sc.place)}</span></div>
         ${stage(sc, diorama(sc, g, new Set()), lastCh ? lastCh.year : sc.birthYear, true)}
-        ${legend(g)}
+        <div class="sim-mapfoot">${legend(g)}${artPicker()}</div>
       </section>
       <section class="sim-panel sim-story sim-ending">
         <p class="sim-when"><span class="yr">結末</span>${toneBadge(sc.tone)}${lastCh ? `<span class="age">${esc(lastCh.year)}年・${esc(age)}歳</span>` : ''}</p>
         <h2 id="chTitle" tabindex="-1">${esc(e.title || sc.title)}</h2>
-        <figure class="sim-poster"><img src="${posterUrl(sc)}" alt="「${esc(sc.title)}」の記念ポスター（シルクスクリーン風のイラスト）" width="900" height="1260" decoding="async">
-          <figcaption><a href="${posterUrl(sc)}" download="${esc(sc.id)}-poster.webp">ポスターを保存</a></figcaption></figure>
+        <figure class="sim-poster"><img src="${posterUrl(sc)}" alt="「${esc(sc.title)}」の記念ポスター（${esc(ART.names[artOf(sc)] || '')}のイラスト）" width="800" height="1120" decoding="async">
+          <figcaption><a href="${posterUrl(sc)}" download="${esc(sc.id)}-${artOf(sc)}-poster.webp">ポスターを保存</a></figcaption></figure>
         <p class="text">${esc(e.text)}</p>
         ${e.lesson ? `<p class="lesson"><b>学び</b>${esc(e.lesson)}</p>` : ''}
         <h3>はじめと今の比較</h3>
@@ -487,6 +513,7 @@
       </section>
     </div>`;
     bindCommon(sc);
+    bindArt();
     bindTips(g);
     app.querySelector('[data-prev]').addEventListener('click', () => go(path.length - 1));
     app.querySelector('[data-again]').addEventListener('click', () => start(sc.id, state.zone));

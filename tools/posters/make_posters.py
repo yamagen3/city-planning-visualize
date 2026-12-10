@@ -621,27 +621,36 @@ def render(spec, W, H, text=None, seed=0):
         layers.append((rgb(inks[3]), tp.mask()))
         layers.append((rgb(inks[1]), t2.mask()))
 
-    # 紙
-    paper = rgb(spec.get('paper', '#f4ecdc'))[None, None, :] * np.ones((H, W, 3), np.float32)
+    return print_inks(layers, W, H, rng, nrng, spec.get('paper', '#f4ecdc'), u)
+
+
+def print_inks(layers, W, H, rng, nrng, paper_hex, u, knock=None, misreg=3, grain=True, woodgrain=False, rough=True):
+    """版を紙に刷る：版ずれ・むら・かすれ・ざらつき → 乗算で重ねる。knock=全版から抜く（紙の色を出す）マスク"""
+    paper = rgb(paper_hex)[None, None, :] * np.ones((H, W, 3), np.float32)
     fib = noise(W, H, 3 * u * 1.6, nrng) * .5 + noise(W, H, 40 * u * 1.6, nrng) * .5
     paper *= (0.94 + 0.06 * fib)[:, :, None]
     out = paper.copy()
-
-    # 刷る：版ずれ・むら・かすれ・ざらつき → 乗算で重ねる
     blot = noise(W, H, 90 * u * 1.6, nrng)
     grit = nrng.random((H, W)).astype(np.float32)
+    if woodgrain:  # 木目：横に長く伸びたむら
+        small = Image.fromarray((nrng.random((max(2, H // 6), 6)) * 255).astype(np.uint8))
+        wood = np.asarray(small.resize((W, H), Image.BICUBIC), dtype=np.float32) / 255.0
     for i, (col, a) in enumerate(layers):
-        dx, dy = rng.randint(-3, 3), rng.randint(-3, 3)
+        dx, dy = rng.randint(-misreg, misreg), rng.randint(-misreg, misreg)
         a = shift(a, dx, dy)
-        edge = np.clip(a * (1 - a) * 4, 0, 1)
-        a = np.clip(a + (noise(W, H, 1.5, nrng) - .5) * .9 * edge, 0, 1)
+        if rough:
+            edge = np.clip(a * (1 - a) * 4, 0, 1)
+            a = np.clip(a + (noise(W, H, 1.5, nrng) - .5) * .9 * edge, 0, 1)
         dens = 0.9 + 0.1 * np.roll(blot, (i * 11, i * 37), axis=(0, 1))
+        if woodgrain:
+            dens = dens * (0.86 + 0.14 * np.roll(wood, i * 29, axis=0))
         drop = (np.roll(grit, (i * 7, i * 13), axis=(0, 1)) > .992).astype(np.float32) * .75
         a = a * dens * (1 - drop)
+        if knock is not None:
+            a = a * (1 - knock)
         out *= 1 - a[:, :, None] * (1 - col[None, None, :])
-
-    # 全体の粒子
-    out *= (0.965 + 0.07 * nrng.random((H, W)).astype(np.float32))[:, :, None]
+    if grain:
+        out *= (0.965 + 0.07 * nrng.random((H, W)).astype(np.float32))[:, :, None]
     return Image.fromarray((np.clip(out, 0, 1) * 255).astype(np.uint8), 'RGB')
 
 
@@ -744,7 +753,7 @@ def s_shimokita(sc, P, r):
 
 def s_toyama(sc, P, r):
     u, W = sc.u, sc.W
-    sc.mountains(P['far'], sc.hy - 110 * u, 180 * u, 7, .6, snow=None)
+    sc.mountains(P['far'], sc.hy - 110 * u, 180 * u, 7, .6, snow=True)
     skyline(sc, P['mid'], r, sc.hy, 50, 140, 40, 80, ('b',))
     sc.arcade(P['near'], W * .02, W * .3, 80 * u)
     sc.tram(P['near'], W * .4, 260 * u, sc.hy, wire=P['near'])
@@ -894,6 +903,235 @@ def s_naha(sc, P, r):
 
 SCENES = {k[2:]: v for k, v in globals().items() if k.startswith('s_')}
 
+# ---------------------------------------------------------------- 画風：構成主義・木版
+
+STYLE_NAMES = {'screen': 'シルクスクリーン', 'kosei': '構成主義（ソ連ポスター風）', 'mokuhan': '木版（浮世絵風）'}
+
+
+def scene_masks(spec, W, H, seed, horizon):
+    rng = random.Random(seed)
+    sc = Scene(W, H, seed, horizon)
+    sc.r = rng
+    plates = {k: Plate(W, H) for k in ('sun', 'far', 'mid', 'near', 'smoke', 'accent')}
+    SCENES[spec['scene']](sc, plates, rng)
+    return sc, {k: p.mask() for k, p in plates.items()}
+
+
+def rot(a, deg, cx, cy, scale=1.0):
+    """マスクを (cx, cy) を中心に拡大・回転（deg>0 で反時計回り＝右が上がる）"""
+    H, W = a.shape
+    im = Image.fromarray((np.clip(a, 0, 1) * 255).astype(np.uint8))
+    if scale != 1.0:
+        big = im.resize((int(W * scale), int(H * scale)), Image.BICUBIC)
+        canvas = Image.new('L', (W, H), 0)
+        canvas.paste(big, (int(cx - cx * scale), int(cy - cy * scale)))
+        im = canvas
+    im = im.rotate(deg, resample=Image.BICUBIC, center=(cx, cy))
+    return np.asarray(im, dtype=np.float32) / 255.0
+
+
+def text_mask(W, H, s, font, xy, anchor='mm', stroke=0, angle=0):
+    p = Plate(W, H)
+    p.text(xy, s, font, anchor=anchor, stroke=stroke)
+    m = p.mask()
+    return rot(m, angle, xy[0], xy[1]) if angle else m
+
+
+def render_kosei(spec, W, H, text=None, seed=0):
+    """構成主義（1920年代ソ連のポスター風）：赤と黒と生成り、斜めの構図、放射線、見上げる街、太い文字"""
+    rng = random.Random(seed + 7)
+    nrng = np.random.default_rng(seed + 7)
+    u = min(W, H) / 1000.0
+    k = spec.get('kosei', {})
+    vr = random.Random(seed * 3 + 1)  # 街ごとに構図を変える（向き・円の位置・放射の起点）
+    side = k.get('side', vr.choice([1, -1]))
+    RED, BLACK, ACC = rgb('#c4271f'), rgb('#1d1a18'), rgb(k.get('accent', vr.choice(['#d9a43a', '#d9a43a', '#9b9a91', '#4f8fa8'])))
+    portrait = H > W
+    ang = side * k.get('angle', vr.uniform(6, 12))
+    t = math.tan(math.radians(ang))
+    # 1. 地平の一点から広がる放射線（網点）
+    rays = Plate(W, H)
+    vx, vy = (W * .14, H * 1.04) if portrait else (W * .1, H * 1.08)
+    if side < 0:
+        vx = W - vx
+    n = 24
+    R = max(W, H) * 2.5
+    for i in range(0, n, 2):
+        a0, a1 = math.radians(-100 + 100 * i / n), math.radians(-100 + 100 * (i + 1) / n)
+        rays.poly([(vx, vy), (vx + R * math.cos(a0), vy + R * math.sin(a0)), (vx + R * math.cos(a1), vy + R * math.sin(a1))])
+    # 2. 大きな赤い円
+    disc = Plate(W, H)
+    cx, cy = (W * .66, H * .34) if portrait else (W * vr.uniform(.6, .76), H * .36)
+    if side < 0:
+        cx = W - cx
+    r = min(W, H) * (.3 if portrait else .32) * k.get('disc', vr.uniform(.8, 1.1))
+    disc.ellipse(cx, cy, r, r)
+    discm = disc.mask()
+    # 3. 街のシルエットを傾けて、下から見上げる構図に
+    sc, M = scene_masks(spec, W, H, seed, .84 if portrait else .8)
+    sil = rot(np.maximum(M['mid'], M['near']), ang, W * .5, H, 1.15)
+    far = rot(M['far'], ang, W * .5, H, 1.15)
+    acc_m = rot(M['accent'], ang, W * .5, H, 1.15)
+    # 回転で空いた右下の隅を地面で埋める
+    hy2 = H - (H - sc.hy - 6 * u) * 1.15
+    a = math.radians(ang)
+    def R(dx, dy):
+        return (W * .5 + dx * math.cos(a) + dy * math.sin(a), H - dx * math.sin(a) + dy * math.cos(a))
+    wedge = Plate(W, H)
+    wedge.poly([R(-2 * W, hy2 - H), R(2 * W, hy2 - H), R(2 * W, H * 2), R(-2 * W, H * 2)])
+    sil = np.maximum(sil, wedge.mask() * (rot(np.ones((H, W), np.float32), ang, W * .5, H, 1.15) < .5))
+    # 4. 斜めの赤い帯
+    band = Plate(W, H)
+    by, bh = (H * .6, H * .085) if portrait else (H * .3, H * .09)
+    band.poly([(-W * .1, by + W * .6 * t), (W * 1.1, by - W * .6 * t), (W * 1.1, by - W * .6 * t + bh), (-W * .1, by + W * .6 * t + bh)])
+    bandm = band.mask()
+    knock = np.zeros((H, W), np.float32)
+    extra = []
+    if text:
+        # 題名は帯の中に紙の色で抜く
+        title = text['title']
+        f_t = ImageFont.truetype(FONT, int(bh * .6))
+        L = f_t.getlength(title)
+        if L > W * .88:  # 帯に入りきらなければ文字を小さく
+            f_t = ImageFont.truetype(FONT, int(bh * .6 * W * .88 / L))
+        knock = np.maximum(knock, text_mask(W, H, title, f_t, (W * .5, by + bh / 2), stroke=W * .002, angle=ang))
+        # 年は左上に大きく、黒で
+        f_y = ImageFont.truetype(FONT, int(W * .15))
+        y0, y1 = text['years'].split('—')
+        yrs = Plate(W, H)
+        yx, ya = (W * .06, 'la') if side > 0 else (W * .94, 'ra')
+        yrs.text((yx, H * .05), y0, f_y, anchor=ya, stroke=W * .004)
+        yrs.text((yx, H * .05 + f_y.size * 1.05), '→' + y1, f_y, anchor=ya, stroke=W * .004)
+        # 下の黒い帯に場所を抜く
+        bar = Plate(W, H)
+        bar.rect(0, H * .93, W, H)
+        f_s = ImageFont.truetype(FONT, int(W * .028))
+        knock = np.maximum(knock, text_mask(W, H, text['place'], f_s, (W * .05, H * .968), anchor='lm', stroke=W * .0006))
+        knock = np.maximum(knock, text_mask(W, H, text['romaji'], f_s, (W * .95, H * .968), anchor='rm', stroke=W * .0006))
+        extra = [(BLACK, yrs.mask() * (1 - discm * 0)), (BLACK, bar.mask())]
+    ht = halftone(np.full((H, W), .5, np.float32), 6 * u * 1.6, 45)
+    layers = [
+        (ACC, rays.mask() * ht * (1 - discm) * (1 - sil)),
+        (RED, discm * (1 - sil)),
+        (BLACK, far * halftone(np.full((H, W), .38, np.float32), 5 * u * 1.6, 15) * (1 - sil)),
+        (BLACK, sil * (1 - bandm)),
+        (ACC, acc_m * (1 - bandm)),
+        (RED, bandm),
+    ] + extra
+    return print_inks(layers, W, H, rng, nrng, k.get('paper', '#efe2c4'), u, knock=knock, misreg=4)
+
+
+def vtext(p, x, y, s, font, step=1.06):
+    """縦書き（右から左へは呼び出し側で）"""
+    s = s.replace('ー', '｜').replace('、', '︑').replace('（', '︵').replace('）', '︶')
+    for ch in s:
+        p.text((x, y), ch, font, anchor='mt', stroke=font.size * .02)
+        y += font.size * step
+    return y
+
+
+def render_mokuhan(spec, W, H, text=None, seed=0):
+    """木版（浮世絵風）：一文字ぼかしの空、すやり霞、輪郭線、木目、縦書きの題箋"""
+    rng = random.Random(seed + 11)
+    nrng = np.random.default_rng(seed + 11)
+    u = min(W, H) / 1000.0
+    m = spec.get('moku', {})
+    SKY, MTN, SUMI, ACC, MIST, GND = (rgb(m.get(k, d)) for k, d in (
+        ('sky', '#27466b'), ('mtn', '#4d6e86'), ('sumi', '#2c2725'), ('accent', '#c8442f'), ('mist', '#e7b7a3'), ('ground', '#7d8b5a')))
+    portrait = H > W
+    sc, M = scene_masks(spec, W, H, seed, .8 if portrait else .76)
+    zoom = 1.3  # 近くに寄せて町を大きく
+    M = {k: rot(v, 0, W * .5, H, zoom) for k, v in M.items()}
+    hy = H - (H - sc.hy) * zoom
+    yy = np.linspace(0, 1, H, dtype=np.float32)[:, None] * np.ones((1, W), np.float32)
+    Y = yy * H
+    # 空：上の一文字ぼかし＋地平の紅
+    top = np.clip(1 - Y / (H * .3), 0, 1) ** 1.2 * .95
+    blush = np.exp(-((Y - hy) / (H * .07)) ** 2) * .45 * (Y < hy)
+    # 太陽（小さめ）
+    sun = Plate(W, H)
+    sxy = spec.get('sun', (.7, .3))
+    sx = W * (.22 if (text and sxy[0] > .5) else sxy[0])  # ポスターでは題箋（右上）と重ねない
+    sun.ellipse(sx, H * min(sxy[1], .3), min(W, H) * .07, min(W, H) * .07)
+    # すやり霞：長い角丸の帯
+    mist = Plate(W, H)
+    for k in range(4):
+        my = hy - H * rng.uniform(.02, .22) if k < 3 else H * rng.uniform(.14, .22)
+        x0 = W * rng.uniform(-.3, .4)
+        L = W * rng.uniform(.6, 1.0)
+        th = H * rng.uniform(.04, .07)
+        mist.ellipse(x0 + L / 2, my, L / 2, th / 2)
+        mist.rect(x0 + th, my - th / 2, x0 + L - th, my + th / 2)
+    mistm = np.asarray(Image.fromarray((mist.mask() * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(2 * u)), np.float32) / 255
+    # 山：稜線ほど濃いぼかし
+    far = M['far'] * (1 - mistm * .95)
+    mt_grad = np.clip((hy - Y) / (H * .25), 0, 1) * .6 + .3
+    # 町：墨、地面は別の色でぼかす
+    mid = M['mid'] * (1 - mistm * .9)
+    near = M['near']
+    above = (Y < hy + 2 * u).astype(np.float32)
+    town = np.maximum(mid, near * above)
+    # 地面は線を入れず、手前ほど濃くなるぼかしだけ（浮世絵の地面）
+    ground = (1 - above) * (0.22 + 0.55 * np.clip((Y - hy) / (H - hy + 1), 0, 1) ** 1.3)
+    # 輪郭線（主版）：シルエットの縁を細く
+    union = np.maximum(np.maximum(M['mid'], M['near'] * above), (M['far'] > .5).astype(np.float32))
+    ui = Image.fromarray((union * 255).astype(np.uint8))
+    edge = (np.asarray(ui.filter(ImageFilter.MaxFilter(3)), np.float32) - np.asarray(ui.filter(ImageFilter.MinFilter(3)), np.float32)) / 255
+    knock = None
+    extra = []
+    if text:
+        # 右上に縦書きの題箋（黄色の短冊＋墨の文字）と朱の落款
+        f = ImageFont.truetype(FONT, int(W * .06))
+        title = text['title']
+        if len(title) <= 9:
+            cols = [title]
+        else:  # 助詞・読点の直後で、なるべく半分に近いところで折る
+            cut = min((i for i in range(2, len(title) - 1) if title[i - 1] in '、のがにでをとはへ') or [len(title) // 2], key=lambda i: abs(i - len(title) / 2))
+            cols = [title[:cut], title[cut:]]
+        bw = f.size * 1.35 * len(cols) + f.size * .6
+        bh = f.size * 1.06 * max(len(c) for c in cols) + f.size * 1.0
+        bx1, by0 = W * .93, H * .05
+        tan = Plate(W, H)
+        tan.rect(bx1 - bw, by0, bx1, by0 + bh)
+        frame = Plate(W, H)
+        frame.rect(bx1 - bw, by0, bx1, by0 + bh)
+        frame.rect(bx1 - bw + 3 * u, by0 + 3 * u, bx1 - 3 * u, by0 + bh - 3 * u, 0)
+        tx = Plate(W, H)
+        for i, c in enumerate(cols):
+            vtext(tx, bx1 - f.size * .95 - i * f.size * 1.35, by0 + f.size * .5, c, f)
+        seal = Plate(W, H)
+        ss = W * .06
+        seal.rect(bx1 - bw - ss - 10 * u, by0 + bh - ss, bx1 - bw - 10 * u, by0 + bh)
+        f2 = ImageFont.truetype(FONT, int(ss * .34))
+        y0, y1 = text['years'].split('—')
+        seal.text((bx1 - bw - 10 * u - ss / 2, by0 + bh - ss * .72), y0, f2, v=0, anchor='mm')
+        seal.text((bx1 - bw - 10 * u - ss / 2, by0 + bh - ss * .3), y1, f2, v=0, anchor='mm')
+        fs = ImageFont.truetype(FONT, int(W * .028))
+        knock = text_mask(W, H, text['place'], fs, (W * .05, H * .965), anchor='lm')
+        top *= 1 - tan.mask()
+        extra = [(rgb('#f0d98a'), tan.mask()), (SUMI, frame.mask()), (SUMI, tx.mask()), (ACC, seal.mask())]
+    layers = [
+        (SKY, top * (1 - sun.mask())),
+        (rgb(m.get('blush', '#e9a07f')), blush * (1 - union)),
+        (ACC, sun.mask() * (1 - union)),
+        (MTN, far * mt_grad),
+        (MIST, mistm * .6 * (Y < hy + 4 * u)),
+        (SUMI, town * .92),
+        (ACC, M['accent'] * .9),
+        (GND, ground),
+        (SUMI, edge * .9),
+    ] + extra
+    return print_inks(layers, W, H, rng, nrng, m.get('paper', '#f2e6cb'), u, knock=knock, misreg=2, woodgrain=True, rough=False)
+
+
+def render_style(style, spec, W, H, text=None, seed=0):
+    if style == 'kosei':
+        return render_kosei(spec, W, H, text, seed)
+    if style == 'mokuhan':
+        return render_mokuhan(spec, W, H, text, seed)
+    return render(spec, W, H, text, seed)
+
+
 # 話ごとの版の色 [空, 太陽, 中景, 近景]・ローマ字表記・太陽の位置
 SPECS = {
     'kunitachi': dict(scene='kunitachi', inks=['sunflower', 'orange', 'green', 'lagoon'], romaji='KUNITACHI, TOKYO', sun=(.5, .34), horizon=.6),
@@ -901,11 +1139,11 @@ SPECS = {
     'tama': dict(scene='tama', inks=['aqua', 'pink', 'teal', 'federal'], romaji='TAMA NEW TOWN', sun=(.3, .3)),
     'kosugi': dict(scene='kosugi', inks=['pink', 'yellow', 'purple', 'navy'], romaji='MUSASHI-KOSUGI, KAWASAKI', sun=(.66, .28)),
     'shimokita': dict(scene='shimokita', inks=['sunflower', 'red', 'blue', 'black'], romaji='SHIMOKITAZAWA, TOKYO', sun=(.3, .26)),
-    'toyama': dict(scene='toyama', inks=['aqua', 'red', 'federal', 'black'], romaji='TOYAMA CITY', sun=(.75, .24), stripes=False),
+    'toyama': dict(moku=dict(sky='#1f3f66', mtn='#5b7d96', accent='#c23b2c', ground='#6d7a52'), scene='toyama', inks=['aqua', 'red', 'federal', 'black'], romaji='TOYAMA CITY', sun=(.75, .24), stripes=False),
     'ota': dict(scene='ota', inks=['orange', 'yellow', 'brown', 'black'], romaji='OTA, TOKYO', sun=(.7, .32)),
     'toyosu': dict(scene='toyosu', inks=['aqua', 'orange', 'blue', 'navy'], romaji='TOYOSU, TOKYO', sun=(.25, .3)),
     'logistics': dict(scene='logistics', inks=['lightgray', 'orange', 'federal', 'black'], romaji='KEN-O EXPRESSWAY', sun=(.16, .3), skymax=.5),
-    'kyoto': dict(scene='kyoto', inks=['pink', 'red', 'burgundy', 'black'], romaji='KYOTO', sun=(.35, .3)),
+    'kyoto': dict(moku=dict(sky='#2a3d63', mtn='#6a7f6a', accent='#cf4a2c', mist='#efc2b0', ground='#8a7a5a'), scene='kyoto', inks=['pink', 'red', 'burgundy', 'black'], romaji='KYOTO', sun=(.35, .3)),
     'yubari': dict(scene='yubari', inks=['aqua', 'red', 'federal', 'navy'], romaji='YUBARI, HOKKAIDO', sun=(.24, .26), paper='#f2f0ea', stripes=False),
     'kitahiroshima': dict(scene='kitahiroshima', inks=['mint', 'sunflower', 'teal', 'lagoon'], romaji='KITAHIROSHIMA, HOKKAIDO', sun=(.25, .26)),
     'nagoya': dict(scene='nagoya', inks=['yellow', 'red', 'blue', 'federal'], romaji='NAGOYA', sun=(.24, .3)),
@@ -924,15 +1162,46 @@ def load_scenarios():
     return json.loads(outp)
 
 
+# 都市のイメージに合わせた画風（既定）。工業や大開発の街は構成主義、古都と立山の街は木版、ほかはシルクスクリーン
+CITY_STYLE = {
+    'kosugi': 'kosei', 'ota': 'kosei', 'yubari': 'kosei', 'toyosu': 'kosei', 'kikuyo': 'kosei', 'logistics': 'kosei', 'nagoya': 'kosei',
+    'kyoto': 'mokuhan', 'toyama': 'mokuhan',
+}
+# どの街でも選べる画風（＋木版は合う街だけ）
+COMMON_STYLES = ['screen', 'kosei']
+
+
+def styles_for(cid):
+    st = list(COMMON_STYLES)
+    if CITY_STYLE.get(cid) == 'mokuhan':
+        st.append('mokuhan')
+    return CITY_STYLE.get(cid, 'screen'), st
+
+
+def write_manifest(ids):
+    """js/posters.js：街ごとの既定の画風と、用意した画風の一覧（sim.js が読む）"""
+    cities = {}
+    for cid in ids:
+        d, st = styles_for(cid)
+        cities[cid] = {'def': d, 'has': st}
+    js = ('// 自動生成（tools/posters/make_posters.py）。画像は img/sim/{bg,poster,thumb,poster-s}/<id>.<画風>.webp\n'
+          "'use strict';\n"
+          f"const SIM_ART = {json.dumps({'names': STYLE_NAMES, 'cities': cities}, ensure_ascii=False, indent=1)};\n")
+    with open(os.path.join(ROOT, 'js', 'posters.js'), 'w', encoding='utf-8') as fp:
+        fp.write(js)
+
+
 def main():
     global FONT
     FONT = find_font()
-    out = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else os.path.join(ROOT, 'img', 'sim')
-    only = set(sys.argv[2:])
-    os.makedirs(os.path.join(out, 'bg'), exist_ok=True)
-    for d in ('poster', 'thumb', 'poster-s'):
+    args = [a for a in sys.argv[1:] if not a.startswith('--')]
+    want = [a[8:] for a in sys.argv[1:] if a.startswith('--style=')]
+    out = os.path.abspath(args[0]) if args else os.path.join(ROOT, 'img', 'sim')
+    only = set(args[1:])
+    for d in ('bg', 'poster', 'thumb', 'poster-s'):
         os.makedirs(os.path.join(out, d), exist_ok=True)
-    for s in load_scenarios():
+    scen = load_scenarios()
+    for s in scen:
         if only and s['id'] not in only:
             continue
         spec = SPECS.get(s['id'])
@@ -940,16 +1209,22 @@ def main():
             print('skip (no spec):', s['id'])
             continue
         seed = zlib.crc32(s['id'].encode())
-        bg = render(spec, 1600, 1000, seed=seed)
-        bg.save(os.path.join(out, 'bg', s['id'] + '.webp'), 'WEBP', quality=72, method=6)
-        # 一覧カード用の小さな版（一覧で17枚読むので軽く）
-        bg.resize((560, 350), Image.LANCZOS).save(os.path.join(out, 'thumb', s['id'] + '.webp'), 'WEBP', quality=70, method=6)
-        pspec = dict(spec, horizon=max(.7, spec.get('horizon', .7) + .06), sun=(spec.get('sun', (.6, .3))[0], .5), sunr=.2)
         txt = dict(title=s['title'], years=f"{s['y0']}—{s['y1']}", place=s['place'], romaji=spec['romaji'])
-        po = render(pspec, 900, 1260, text=txt, seed=seed + 1)
-        po.save(os.path.join(out, 'poster', s['id'] + '.webp'), 'WEBP', quality=74, method=6)
-        po.resize((320, 448), Image.LANCZOS).save(os.path.join(out, 'poster-s', s['id'] + '.webp'), 'WEBP', quality=72, method=6)
-        print('ok', s['id'])
+        for st in styles_for(s['id'])[1]:
+            if want and st not in want:
+                continue
+            name = f"{s['id']}.{st}.webp"
+            bg = render_style(st, spec, 1440, 900, seed=seed)
+            bg.save(os.path.join(out, 'bg', name), 'WEBP', quality=68, method=6)
+            # 一覧カード用の小さな版（一覧で17枚読むので軽く）
+            bg.resize((560, 350), Image.LANCZOS).save(os.path.join(out, 'thumb', name), 'WEBP', quality=70, method=6)
+            pspec = spec if st != 'screen' else dict(spec, horizon=max(.7, spec.get('horizon', .7) + .06), sun=(spec.get('sun', (.6, .3))[0], .5), sunr=.2)
+            po = render_style(st, pspec, 800, 1120, text=txt, seed=seed + 1)
+            po.save(os.path.join(out, 'poster', name), 'WEBP', quality=72, method=6)
+            po.resize((320, 448), Image.LANCZOS).save(os.path.join(out, 'poster-s', name), 'WEBP', quality=72, method=6)
+            print('ok', name)
+    if out == os.path.join(ROOT, 'img', 'sim'):
+        write_manifest([s['id'] for s in scen if s['id'] in SPECS])
 
 
 if __name__ == '__main__':
