@@ -8,7 +8,7 @@
 
 ## 公開（ホスティング）
 
-公開用のファイル（`index.html`・`css/`・`js/`）は `npm run build`（= `node tools/build.js`）で `dist/` に集められます。依存パッケージのインストールは不要で、どの静的ホスティングでも `dist/` をそのまま置けば動きます。パスはすべて相対パスなので、ドメイン直下でもサブパス配下でも動きます。
+公開用のファイル（`index.html`・`sim.html`・`css/`・`js/`・`img/`）は `npm run build`（= `node tools/build.js`）で `dist/` に集められます。依存パッケージのインストールは不要で、どの静的ホスティングでも `dist/` をそのまま置けば動きます。パスはすべて相対パスなので、ドメイン直下でもサブパス配下でも動きます。
 
 ### Vercel
 
@@ -34,6 +34,13 @@
 
 生まれる用途地域を選ぶと、現実の都市開発を参考にした物語で「あなたの家のまわり」が数十年でどう変わるかを体験できます。北海道・首都圏・中部・北陸・関西・九州・沖縄の17話を収録しています（データは `js/scenarios.js`）。`npm run verify:sim` で全話を結末まで進めて確認します。
 
+家のまわりは2.5次元のジオラマ（光と影・窓・地層・東へ落ちる影）で描き、背景には話ごとのシルクスクリーン風ポスターを置いています。ポスターは画像生成モデルを使わず、`tools/posters/make_posters.py`（numpy・Pillow）で「版」を重ねて刷っています。話を追加したら次で作り直してください（`img/sim/` に背景・ポスターと、一覧用の小さい版を出力）。
+
+```
+pip install numpy pillow
+npm run posters          # = python3 tools/posters/make_posters.py
+```
+
 ## 街の構成
 
 西の田園住居・低層住宅地 → 中高層住宅 → 住居地域 → 駅前の商業地域 → 東の港の工業地域、と用途が段階的に変わるよう配置しています。
@@ -54,6 +61,8 @@ Playwright（Chromium）でPC幅・スマホ幅を開き、コンソールエラ
 - `js/zones.js` 用途地域のデータ（目的・建ぺい率・容積率・建てられる用途など）と隣接ルール
 - `js/main.js` 街区の生成・描画、車・人・電車・船・煙のアニメーション、選択UI
 - `css/style.css` レイアウト
+- `js/sim.js`・`js/scenarios.js`・`css/sim.css` 生まれ選択シミュレーション
+- `tools/posters/make_posters.py` 背景ポスターの生成（`img/sim/`）
 - `tools/build.js` 公開用ファイルを `dist/` に集めるビルド
 - `vercel.json` Vercel の設定
 

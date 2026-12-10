@@ -275,6 +275,8 @@
   // ジオラマの舞台：背景ポスター（話ごと）＋年代の色調＋ジオラマ
   const bgUrl = sc => `img/sim/bg/${encodeURIComponent(sc.id)}.webp`;
   const posterUrl = sc => `img/sim/poster/${encodeURIComponent(sc.id)}.webp`;
+  const thumbUrl = sc => `img/sim/thumb/${encodeURIComponent(sc.id)}.webp`;
+  const posterSmall = sc => `img/sim/poster-s/${encodeURIComponent(sc.id)}.webp`;
   const era = y => (y < 1975 ? 'old' : y < 1995 ? 'mid' : 'new');
   function stage(sc, svg, year, dusk) {
     return `<div class="sim-stage${dusk ? ' dusk' : ''}" data-era="${era(year)}"><div class="sim-bg" aria-hidden="true" style="background-image:url('${bgUrl(sc)}')"></div>${svg}<div class="sim-tip" hidden></div></div>`;
@@ -313,14 +315,14 @@
       <p>工業専用地域は、工業の利便を増進するための地域で、<strong>住宅は建てられません（寮・寄宿舎も不可）</strong>。店舗・飲食店、学校、病院、老人ホームなども建てられないため、ここで「生まれ育つ」ことは原則として起こりません。</p>
       <p>大きな工場やコンビナートが並ぶ臨海部などに指定されます。用途地域は「何を建ててよいか」で街の役割を分けている、ということがよく分かる地域です。</p></div>` : '';
     const card = s => `<li><button type="button" class="sim-scard" data-start="${esc(s.id)}">
-      <span class="th" aria-hidden="true"><img src="${bgUrl(s)}" alt="" loading="lazy" decoding="async"></span><span class="t">${esc(s.title)}</span>${toneBadge(s.tone)}
+      <span class="th" aria-hidden="true"><img src="${thumbUrl(s)}" alt="""" loading="lazy" decoding="async"></span><span class="t">${esc(s.title)}</span>${toneBadge(s.tone)}
       <span class="pl">${esc(s.place)}</span><span class="zs">${(s.births || []).map(z => `<i style="--zc:${zcolor(z)}" title="${esc(zname(z))}"></i>`).join('')}${esc((s.births || []).map(z => ZONES[z] ? ZONES[z].short : z).join('・'))}</span></button></li>`;
     // 地方ごとにまとめて表示（region がなければ「その他」）
     const regions = [];
     for (const s of LIST) { const r = s.region || 'その他'; if (!regions.includes(r)) regions.push(r); }
     if (typeof SIM_REGIONS !== 'undefined') regions.sort((a, b) => (SIM_REGIONS.indexOf(a) + 1 || 99) - (SIM_REGIONS.indexOf(b) + 1 || 99));
     const list = regions.map(r => `<h3 class="sim-region">${esc(r)}</h3><ul class="sim-slist">${LIST.filter(s => (s.region || 'その他') === r).map(card).join('')}</ul>`).join('');
-    const strip = LIST.map(s => `<img src="${posterUrl(s)}" alt="" loading="lazy" decoding="async" width="180" height="252">`).join('');
+    const strip = LIST.map(s => `<img src="${posterSmall(s)}" alt="""" loading="lazy" decoding="async" width="180" height="252">`).join('');
     app.innerHTML = `<section class="sim-hero" aria-hidden="true"><div class="track">${strip}${strip}</div></section>
     <section class="sim-panel sim-intro">
       <h2>どこに生まれますか？</h2>
@@ -346,7 +348,7 @@
     app.innerHTML = `<section class="sim-panel"><p class="sim-born" style="--zc:${zcolor(z)}"><i></i>生まれ：${esc(zname(z))}</p>
       <h2 tabindex="-1">この地域の物語を選んでください</h2>
       <ul class="sim-slist big">${list.map(s => `<li><button type="button" class="sim-scard has-poster" data-start="${esc(s.id)}">
-        <span class="po" aria-hidden="true"><img src="${posterUrl(s)}" alt="" loading="lazy" decoding="async"></span><span class="t">${esc(s.title)}</span>${toneBadge(s.tone)}<span class="pl">${esc(s.place)}｜${esc(s.birthYear)}年生まれ</span>
+        <span class="po" aria-hidden="true"><img src="${posterSmall(s)}" alt="""" loading="lazy" decoding="async"></span><span class="t">${esc(s.title)}</span>${toneBadge(s.tone)}<span class="pl">${esc(s.place)}｜${esc(s.birthYear)}年生まれ</span>
         <span class="sm">${esc(s.summary)}</span>${s.inspiredBy ? `<span class="ib">参考：${esc(s.inspiredBy)}</span>` : ''}</button></li>`).join('')}</ul>
       <button type="button" class="sim-btn ghost" data-home>← 生まれを選び直す</button></section>`;
     app.querySelectorAll('[data-start]').forEach(b => b.addEventListener('click', () => start(b.dataset.start, z)));

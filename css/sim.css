@@ -247,8 +247,10 @@ body.sim { display: block; overflow-x: hidden; }
 .sim-poster a { color: var(--accent); }
 .sim-ending h3, .sim-ending .sim-meters, .sim-ending .sim-key, .sim-ending .sim-nav { clear: both; }
 @media (max-width: 860px) {
-  .sim-hero img { width: 104px; }
-  .sim-poster { float: none; width: min(70%, 260px); margin: 4px auto 12px; }
+  .sim-hero { padding: 10px 0; }
+  .sim-hero img { width: 76px; }
+  .sim-hero .track { gap: 10px; }
+  .sim-poster { width: 40%; margin: 4px 0 8px 12px; }
   .sim-scard.has-poster { grid-template-columns: 84px 1fr auto; }
   .sim-scard.has-poster .po img { width: 84px; }
 }
@@ -288,3 +290,5 @@ body.sim { display: block; overflow-x: hidden; }
 .sim-svg .flabel.sm rect { fill: rgba(20, 26, 34, .5); }
 .sim-svg .flabel.sm text { font-size: 9.5px; }
 .sim-svg .flabel.sm { opacity: .85; }
+.sim-slist.big { grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); }
+@media (max-width: 860px) { .sim-slist.big { grid-template-columns: minmax(0, 1fr); } }

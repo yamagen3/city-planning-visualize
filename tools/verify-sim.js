@@ -85,7 +85,7 @@ const overflow = p => p.evaluate(() => document.scrollingElement.scrollWidth - i
     if (!mNote) report.errors.push(`${vname}: 工業専用地域の説明が出ない`);
     const ids = await p.evaluate(() => (typeof SCENARIOS === 'undefined' ? [] : SCENARIOS.map(s => s.id)));
     // 背景とポスターの画像（tools/posters/make_posters.py で生成）がそろっているか
-    if (vname === 'desktop') for (const id of ids) for (const kind of ['bg', 'poster']) {
+    if (vname === 'desktop') for (const id of ids) for (const kind of ['bg', 'poster', 'thumb', 'poster-s']) {
       if (!fs.existsSync(path.join(__dirname, '..', 'img', 'sim', kind, `${id}.webp`))) report.dataProblems.push(`${id}: img/sim/${kind}/${id}.webp がない`);
     }
     let midShot = false;

@@ -906,7 +906,8 @@ def main():
     out = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else os.path.join(ROOT, 'img', 'sim')
     only = set(sys.argv[2:])
     os.makedirs(os.path.join(out, 'bg'), exist_ok=True)
-    os.makedirs(os.path.join(out, 'poster'), exist_ok=True)
+    for d in ('poster', 'thumb', 'poster-s'):
+        os.makedirs(os.path.join(out, d), exist_ok=True)
     for s in load_scenarios():
         if only and s['id'] not in only:
             continue
@@ -917,10 +918,13 @@ def main():
         seed = zlib.crc32(s['id'].encode())
         bg = render(spec, 1600, 1000, seed=seed)
         bg.save(os.path.join(out, 'bg', s['id'] + '.webp'), 'WEBP', quality=72, method=6)
+        # 一覧カード用の小さな版（一覧で17枚読むので軽く）
+        bg.resize((560, 350), Image.LANCZOS).save(os.path.join(out, 'thumb', s['id'] + '.webp'), 'WEBP', quality=70, method=6)
         pspec = dict(spec, horizon=max(.7, spec.get('horizon', .7) + .06), sun=(spec.get('sun', (.6, .3))[0], .5), sunr=.2)
         txt = dict(title=s['title'], years=f"{s['y0']}—{s['y1']}", place=s['place'], romaji=spec['romaji'])
         po = render(pspec, 900, 1260, text=txt, seed=seed + 1)
         po.save(os.path.join(out, 'poster', s['id'] + '.webp'), 'WEBP', quality=74, method=6)
+        po.resize((320, 448), Image.LANCZOS).save(os.path.join(out, 'poster-s', s['id'] + '.webp'), 'WEBP', quality=72, method=6)
         print('ok', s['id'])
 
 

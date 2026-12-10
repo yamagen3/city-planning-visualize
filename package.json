@@ -5,7 +5,8 @@
   "scripts": {
     "build": "node tools/build.js",
     "verify": "node tools/verify.js",
-    "verify:sim": "node tools/verify-sim.js"
+    "verify:sim": "node tools/verify-sim.js",
+    "posters": "python3 tools/posters/make_posters.py"
   },
   "devDependencies": {
     "playwright": "^1.40.0"
