@@ -150,10 +150,10 @@ test.describe('カメラ', () => {
     // 画面中央の地点は拡大しても動かない
     const center = await page.evaluate(() => { const r = document.getElementById('city').getBoundingClientRect(); return [r.width / 2, r.height / 2]; });
     const before = await page.evaluate(([x, y]) => window.__diorama.pickZone(x, y), center);
-    for (let i = 0; i < 20; i++) await page.click('#btnZoomIn');
+    await page.evaluate(() => { for (let i = 0; i < 20; i++) document.getElementById('btnZoomIn').click(); });
     expect((await cam()).zoom).toBe(5);
     expect(await page.evaluate(([x, y]) => window.__diorama.pickZone(x, y), center)).toBe(before);
-    for (let i = 0; i < 30; i++) await page.click('#btnZoomOut');
+    await page.evaluate(() => { for (let i = 0; i < 30; i++) document.getElementById('btnZoomOut').click(); });
     expect((await cam()).zoom).toBeCloseTo(0.3, 5);
     await page.click('#btnFit');
     expect((await cam()).zoom).toBeCloseTo(z0, 5);
