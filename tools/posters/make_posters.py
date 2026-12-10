@@ -91,6 +91,8 @@ class Plate:
         self.d.line(self._p(pts), fill=v, width=max(1, int(round(w * self.SS))), joint='curve')
 
     def text(self, xy, s, font, v=255, anchor='la', stroke=0):
+        # 2倍の版に描くので、文字も2倍の大きさで（縮小すると指定どおりの大きさになる）
+        font = font.font_variant(size=int(font.size * self.SS))
         self.d.text((xy[0] * self.SS, xy[1] * self.SS), s, font=font, fill=v, anchor=anchor,
                     stroke_width=int(stroke * self.SS), stroke_fill=v)
 
@@ -938,6 +940,58 @@ def text_mask(W, H, s, font, xy, anchor='mm', stroke=0, angle=0):
     return rot(m, angle, xy[0], xy[1]) if angle else m
 
 
+def kosei_wedge(spec, W, H, text, seed, rng, nrng, u, k, RED, BLACK, ACC):
+    """構成主義の別の構図：画面を斜めに黒と生成りに割り、赤い楔が黒い側へ突き刺さる（リシツキー風）。
+    街のシルエットは境目をまたぐと色が反転する"""
+    portrait = H > W
+    yl, yr = (H * .58, H * .2) if portrait else (H * .78, H * .12)  # 境目の左端・右端の高さ
+    D = Plate(W, H)
+    D.poly([(0, 0), (W, 0), (W, yr), (0, yl)])
+    Dm = D.mask()
+    # 赤い楔：右の縁から左上へ、境目を越えて黒の中へ
+    wedge = Plate(W, H)
+    ax, ay = (W * .16, H * .36) if portrait else (W * .3, H * .3)
+    wedge.poly([(ax, ay), (W * 1.02, H * (.47 if portrait else .5)), (W * 1.02, H * (.66 if portrait else .8))])
+    wm = wedge.mask()
+    # 境目に沿った細い3本線
+    stripes = Plate(W, H)
+    for j in range(3):
+        off = (18 + j * 14) * u
+        stripes.line([(0, yl + off), (W, yr + off)], 4 * u)
+    sc, M = scene_masks(spec, W, H, seed, .86 if portrait else .9)
+    sil = np.maximum(M['mid'], M['near'])
+    farm = M['far'] * halftone(np.full((H, W), .38, np.float32), 5 * u * 1.6, 15)
+    knock = sil * Dm * (1 - wm)  # 黒の中の街は紙の色で抜く
+    extra = []
+    yrs_m = 0
+    if text:
+        ft, tl = fit_title(text['title'], W * .1, W * .8)
+        y = H * .05
+        for ln in tl:
+            knock = np.maximum(knock, text_mask(W, H, ln, ft, (W * .07, y), anchor='la', stroke=W * .002))
+            y += ft.size * 1.2
+        # 年は題名の下、黒地に赤で（街のシルエットと重ならない）
+        f_y = ImageFont.truetype(FONT, int(W * .07))
+        y0, y1 = text['years'].split('—')
+        yrs = Plate(W, H)
+        yrs.text((W * .07, y + 14 * u), f'{y0}→{y1}', f_y, anchor='lt', stroke=W * .003)
+        yrs_m = yrs.mask()
+        bar = Plate(W, H)
+        bar.rect(0, H * .93, W, H)
+        f_s = ImageFont.truetype(FONT, int(W * .028))
+        knock = np.maximum(knock, text_mask(W, H, text['place'], f_s, (W * .05, H * .968), anchor='lm', stroke=W * .0006))
+        knock = np.maximum(knock, text_mask(W, H, text['romaji'], f_s, (W * .95, H * .968), anchor='rm', stroke=W * .0006))
+        extra = [(BLACK, yrs_m * (1 - wm) * (1 - Dm)), (RED, yrs_m * Dm * (1 - wm)), (BLACK, bar.mask())]
+    layers = [
+        (BLACK, Dm * (1 - wm) * (1 - yrs_m)),
+        (BLACK, farm * (1 - Dm) * (1 - sil) * (1 - wm)),
+        (ACC, stripes.mask() * (1 - Dm) * (1 - sil) * (1 - wm)),
+        (BLACK, sil * (1 - Dm) * (1 - wm)),
+        (RED, wm),
+    ] + extra
+    return print_inks(layers, W, H, rng, nrng, k.get('paper', '#efe2c4'), u, knock=knock, misreg=4)
+
+
 def render_kosei(spec, W, H, text=None, seed=0):
     """構成主義（1920年代ソ連のポスター風）：赤と黒と生成り、斜めの構図、放射線、見上げる街、太い文字"""
     rng = random.Random(seed + 7)
@@ -950,6 +1004,8 @@ def render_kosei(spec, W, H, text=None, seed=0):
     portrait = H > W
     ang = side * k.get('angle', vr.uniform(6, 12))
     t = math.tan(math.radians(ang))
+    if k.get('layout', vr.choice(['rays', 'wedge'])) == 'wedge':
+        return kosei_wedge(spec, W, H, text, seed, rng, nrng, u, k, RED, BLACK, ACC)
     # 1. 地平の一点から広がる放射線（網点）
     rays = Plate(W, H)
     vx, vy = (W * .14, H * 1.04) if portrait else (W * .1, H * 1.08)
@@ -1576,13 +1632,14 @@ def render_retro(spec, W, H, text=None, seed=0):
         x, y = rng.uniform(0, W), rng.uniform(0, hy * .6)
         r = rng.uniform(.8, 2.2) * u
         stars.ellipse(x, y, r, r)
-    # 輪のある星
+    # 一点透視：消失点に向かって収束する光の筋（惑星や太陽の円は置かない）
+    VX = W * (.62 if portrait else .6)
     planet = Plate(W, H)
     ring = Plate(W, H)
-    px, py, pr = W * (.72 if not portrait else .68), H * (.26 if not portrait else .38), min(W, H) * .13
-    planet.ellipse(px, py, pr, pr)
-    ring.d.ellipse([(px - pr * 2) * 2, (py - pr * .45) * 2, (px + pr * 2) * 2, (py + pr * .45) * 2], outline=255, width=int(9 * u * 2))
-    ringm = ring.mask() * (1 - planet.mask() * (Y < py))  # 輪の奥側は星に隠れる
+    for i in range(14):
+        a = math.radians(-170 + 160 * i / 13)
+        ring.line([(VX + 30 * u * math.cos(a), hy + 30 * u * math.sin(a)), (VX + W * 1.4 * math.cos(a), hy + W * 1.4 * math.sin(a))], 1.6 * u)
+    ringm = ring.mask() * (Y < hy) * .7
     # 未来の塔（シルエット＋ドーム・円盤）
     towers = Plate(W, H)
     for i in range(int(W / (70 * u))):
@@ -1602,30 +1659,38 @@ def render_retro(spec, W, H, text=None, seed=0):
     floor = Plate(W, H)
     floor.rect(0, hy, W, H)
     sc = Scene(W, H, seed, hy / H)
-    sc.floor(floor, W * .5, rays=18, rows=10)
-    # 高架と流線形の列車
+    sc.floor(floor, VX, rays=18, rows=10)
+    # 高架の軌道：左下の手前から消失点へ。橋脚は奥ほど細く、間隔も詰まる
     rail = Plate(W, H)
     train = Plate(W, H)
-    ry = hy + (H - hy) * .35
-    cpts = [(x, ry - math.sin(x / W * math.pi) * 40 * u) for x in np.linspace(-20, W + 20, 60)]
-    rail.line(cpts, 12 * u)
-    for i in range(6):
-        x = W * (i + .5) / 6
-        rail.rect(x - 7 * u, ry - math.sin(x / W * math.pi) * 40 * u, x + 7 * u, H)
-    tx0, tw, th = W * .2, W * .62, 34 * u
-    body = []
-    for x in np.linspace(tx0, tx0 + tw, 50):
-        yb = ry - math.sin(x / W * math.pi) * 40 * u - 8 * u
-        body.append((x, yb))
-    top = [(x, y - th) for x, y in body]
-    nose = (tx0 + tw + th * 2.2, body[-1][1] - th * .3)
-    train.poly(body + [nose] + top[::-1] + [(tx0 - th * .6, body[0][1] - th * .5)])
-    for x, y in top[4:-4:4]:
-        train.ellipse(x, y + th * .4, th * .2, th * .16, 0)
+    A = (W * .02, H * (.98 if portrait else 1.02))
+    Ag = (-W * .15, H * 1.35)
+    def P_(t, a=A):
+        return (a[0] + (VX - a[0]) * t, a[1] + (hy - a[1]) * t)
+    def wd(t):
+        return W * (.12 if portrait else .08) * (1 - t)
+    ts = np.linspace(0, .985, 50)
+    rail.poly([(P_(t)[0], P_(t)[1] - wd(t) * .2) for t in ts] + [(P_(t)[0], P_(t)[1] + wd(t) * .35) for t in ts[::-1]])
+    for kk in range(16):
+        t = 1 - .8 ** kk
+        x, y = P_(t)
+        gx_, gy_ = P_(t, Ag)
+        pw = W * .022 * (1 - t)
+        rail.rect(x - pw, y, x + pw, max(gy_, y))
+    # 流線形の列車：手前から奥へ向かう（鼻先が消失点側）
+    t0, t1 = .1, .55
+    body = [(P_(t)[0], P_(t)[1] - wd(t) * .2) for t in np.linspace(t0, t1, 30)]
+    top = [(P_(t)[0], P_(t)[1] - wd(t) * 1.5) for t in np.linspace(t0, t1, 30)]
+    nose = (P_(t1 + .1)[0], P_(t1 + .1)[1] - wd(t1 + .1) * .5)
+    train.poly(body + [nose] + top[::-1])
+    for i in range(3, 28, 3):
+        t = t0 + (t1 - t0) * i / 30
+        x, y = P_(t)
+        train.ellipse(x, y - wd(t) * 1.05, wd(t) * .22, wd(t) * .16, 0)
     speed = Plate(W, H)
     for k in range(6):
-        y = body[0][1] - th * (.15 + k * .15)
-        speed.line([(tx0 - th * 1.2 - k * 30 * u, y), (tx0 - th * (3 + rng.random() * 4) - k * 60 * u, y)], 2.4 * u)
+        o = (k - 2.5) * 14 * u
+        speed.line([(P_(0)[0] - 40 * u, P_(0)[1] - wd(0) * .8 + o), (P_(t0)[0] + 10 * u, P_(t0)[1] - wd(t0) * .8 + o)], 2.4 * u)
     knock = stars.mask()
     extra = []
     if text:
@@ -1649,8 +1714,7 @@ def render_retro(spec, W, H, text=None, seed=0):
     layers = [
         (NAVY, sky_n * (1 - planet.mask())),
         (CORAL, sky_c * (1 - tw_m)),
-        (CORAL, planet.mask()),
-        (SILVER, ringm),
+        (SILVER, ringm * (1 - tw_m)),
         (NAVY, tw_m * .9),
         (TEAL, floor.mask() * (1 - rail.mask()) * (1 - tr_m) * (1 - speed.mask())),
         (NAVY, rail.mask() * (1 - tr_m)),
@@ -1794,14 +1858,22 @@ def render_swiss(spec, W, H, text=None, seed=0):
     for j in range(13):  # 14階の床
         yy = top + (base - top) * (j + 1) / 14
         P['black'].rect(tx + 4 * u, yy, tx + tw - 4 * u, yy + 2 * u, 0)
-    # 大きな赤い円（学園都市の「中心」）
-    P['red'].ellipse(m + col * (1.2 if portrait else 1.5), H * (.3 if portrait else .3), col * (1.3 if portrait else 1.1), col * (1.3 if portrait else 1.1))
+    # 主役は巨大な数字「14」（14階）。円は使わず、文字の大きさで見せる
+    nw = (W - 2 * m) * (1.0 if portrait else .5)
+    sz = 200
+    while ImageFont.truetype(FONT, sz).getlength('14') < nw and sz < H * .5:
+        sz += 10
+    fN = ImageFont.truetype(FONT, sz)
+    nb = H * (.41 if portrait else .5)  # 数字の下端（ベースライン）
+    P['red'].text((m - sz * .04, nb), '14', fN, anchor='ls', stroke=sz * .035)
+    fl2 = ImageFont.truetype(FONT, int(22 * u))
+    P['black'].text((W - m, nb + 4 * u), '階　FLOORS', fl2, anchor='ra')
     # 格子の細線
     for i in range(7):
         P['gray'].rect(m + col * i, 0, m + col * i + .8 * u, H)
     if text:
-        ft, tl = fit_title(text['title'], W * .085, W - 2 * m)
-        y = H * .05
+        ft, tl = fit_title(text['title'], W * .07, W - 2 * m)
+        y = H * .45
         for ln in tl:
             P['black'].text((m, y), ln, ft, stroke=W * .0014)
             y += ft.size * 1.15
@@ -1834,10 +1906,10 @@ def render_midcentury(spec, W, H, text=None, seed=0):
     u = min(W, H) / 1000.0
     MUSTARD, TEAL, ORANGE, BROWN = rgb('#e0a526'), rgb('#2f7f7a'), rgb('#e0643a'), rgb('#5a3b2e')
     portrait = H > W
-    P = {k: Plate(W, H) for k in ('m', 't', 'o', 'b')}
-    hy = H * (.62 if portrait else .58)
-    # 太陽（からし色の円＋細い光）
-    sx, sy, sr = W * .72, H * (.28 if portrait else .3), min(W, H) * .14
+    P = {k: Plate(W, H) for k in ('m', 't', 'o', 'b', 'x')}
+    hy = H * (.34 if portrait else .4)  # 地平を高く：丘が画面の大半を占める
+    # 太陽は右上の隅で切れる（中央に円を置かない）
+    sx, sy, sr = W * .94, H * .02, min(W, H) * .2
     P['m'].ellipse(sx, sy, sr, sr)
     for i in range(16):
         a = 2 * math.pi * i / 16
@@ -1866,21 +1938,21 @@ def render_midcentury(spec, W, H, text=None, seed=0):
     hm = [h.mask() for h in hills]
     # ブーメランと星形
     for i in range(5):
-        boomerang(P['o'] if i % 2 else P['t'], W * rng.uniform(.05, .95), H * rng.uniform(.06, .45), rng.uniform(26, 46) * u, rng.uniform(-30, 30))
+        boomerang(P['o'] if i % 2 else P['t'], W * rng.uniform(.05, .75), hy * rng.uniform(.15, .7), rng.uniform(26, 46) * u, rng.uniform(-30, 30))
     for i in range(6):
-        starburst(P['b'], W * rng.uniform(.05, .95), H * rng.uniform(.05, .5), rng.uniform(10, 22) * u, 6, 2 * u)
+        starburst(P['b'], W * rng.uniform(.05, .8), hy * rng.uniform(.1, .75), rng.uniform(10, 22) * u, 6, 2 * u)
     if text:
-        ft, tl = fit_title(text['title'], W * .09, W * .84)
-        y = H * .06
-        for ln in tl:
-            P['b'].text((W * .08, y), ln, ft, stroke=W * .0014)
-            y += ft.size * 1.15
+        # 題名は下の丘（オレンジ）の上に、こげ茶で下揃え
+        ft, tl = fit_title(text['title'], W * .1, W * .84)
         fs = ImageFont.truetype(FONT, int(W * .034))
-        P['o'].text((W * .08, y + 8 * u), text['years'], fs, stroke=u)
-        P['m'].text((W * .08, H * .965), text['place'], ImageFont.truetype(FONT, int(W * .026)), anchor='ls')
+        y = H * .935 - ft.size * 1.15 * len(tl) - fs.size * 1.8
+        for ln in tl:
+            P['x'].text((W * .08, y), ln, ft, stroke=W * .0014)
+            y += ft.size * 1.15
+        P['x'].text((W * .08, y + 10 * u), f"{text['years']}　{text['place']}", fs, stroke=u * .5)
     bm = P['b'].mask()
     hl = [(hcol[k], hm[k] * np.prod([1 - hm[j] for j in range(k + 1, 3)], axis=0) * (1 - bm)) for k in range(3)]
-    layers = [(MUSTARD, P['m'].mask())] + hl + [(TEAL, P['t'].mask()), (ORANGE, P['o'].mask()), (BROWN, bm)]
+    layers = [(MUSTARD, P['m'].mask())] + hl + [(TEAL, P['t'].mask()), (ORANGE, P['o'].mask()), (BROWN, bm), (BROWN, P['x'].mask())]
     return print_inks(layers, W, H, rng, nrng, '#f2e8cf', u, misreg=3)
 
 
@@ -2088,7 +2160,7 @@ def render_jetage(spec, W, H, text=None, seed=0):
     # ジェット機（大きく、斜めに）
     jet = Plate(W, H)
     s = min(W, H) * (.0065 if portrait else .006)
-    cx, cy = W * .52, H * (.36 if portrait else .34)
+    cx, cy = W * .52, H * ((.45 if text else .36) if portrait else .34)
     sc = Scene(W, H, seed, .5)
     sc.airplane(jet, cx, cy, s, -14)
     stripe = Plate(W, H)
@@ -2134,9 +2206,18 @@ def render_sports(spec, W, H, text=None, seed=0):
     for _ in range(20):
         x, y, r = rng.uniform(0, W), rng.uniform(0, hy * .8), rng.uniform(6, 12) * u
         stars.poly([(x + r * math.cos(math.pi / 2 + i * math.pi * 4 / 5), y - r * math.sin(math.pi / 2 + i * math.pi * 4 / 5)) for i in range(5)])
-    # ボール（白＝紙で抜く）と赤い縫い目
-    bx, by, br = W * .5, hy - min(W, H) * .05, min(W, H) * (.24 if portrait else .2)
+    # ボールは小さく右上へ。本塁から打ち上げた軌跡（点線）が対角線に走る
+    bx, by, br = W * (.8 if portrait else .84), H * (.3 if portrait else .2), min(W, H) * .06
     ball = Plate(W, H)
+    hx, hyy = W * (.2 if portrait else .3), H * .9
+    cx_, cy_ = W * (.1 if portrait else .3), H * (.05 if portrait else -.1)
+    trail = Plate(W, H)
+    pts = [((1 - t) ** 2 * hx + 2 * (1 - t) * t * cx_ + t * t * bx, (1 - t) ** 2 * hyy + 2 * (1 - t) * t * cy_ + t * t * by) for t in np.linspace(0, 1, 90)]
+    for i in range(0, 84, 4):
+        trail.line(pts[i:i + 3], (2 + 6 * i / 84) * u)
+    for k in (-1, 0, 1):  # ボールの後ろの勢いの線
+        a0 = pts[-12]
+        trail.line([(a0[0] + k * 14 * u, a0[1] + k * 10 * u), (bx - br * 1.2 + k * 10 * u, by + k * 14 * u)], 3 * u)
     ball.ellipse(bx, by, br, br)
     for sd in (-1, 1):
         pts = [(bx + sd * (br * .55 + br * .35 * math.cos(t)), by + br * .85 * math.sin(t)) for t in np.linspace(-1.2, 1.2, 30)]
@@ -2145,23 +2226,27 @@ def render_sports(spec, W, H, text=None, seed=0):
             x, y = bx + sd * (br * .55 + br * .35 * math.cos(t)), by + br * .85 * math.sin(t)
             P['r'].line([(x - 7 * u, y - 4 * u), (x + 7 * u, y + 4 * u)], 2 * u)
     # スタンドの屋根（シルエット）
-    P['n'].poly([(W * .1, hy), (W * .1, hy - H * .06), (W * .5, hy - H * .12), (W * .9, hy - H * .06), (W * .9, hy)])
+    P['n'].poly([(W * .4, hy), (W * .4, hy - H * .05), (W * .78, hy - H * .13), (W * 1.02, hy - H * .08), (W * 1.02, hy)])
     # 森（針葉樹）
     sc = Scene(W, H, seed, hy / H)
+    forest = Plate(W, H)
     for i in range(26):
         x = W * i / 25
-        sc.conifer(P['g'], x, 36 * u, rng.uniform(70, 120) * u, hy + 6 * u)
+        sc.conifer(forest, x, 36 * u, rng.uniform(40, 80) * u, hy + 6 * u)
     # 芝生とダイヤモンド（内野の土）
     P['g'].rect(0, hy, W, H)
+    # 内野は本塁の後ろ（左下）から斜めに見下ろす：左右非対称の四角
     dia = Plate(W, H)
-    dy0 = hy + (H - hy) * .25
-    dia.poly([(W * .5, dy0), (W * .85, dy0 + (H - dy0) * .45), (W * .5, H + (H - dy0) * .2), (W * .15, dy0 + (H - dy0) * .45)])
+    q = [(hx, hyy + 10 * u), (W * .95, H * .86), (W * .72, hy + (H - hy) * .2), (W * .04, hy + (H - hy) * .45)]
+    dia.poly(q)
     inner = Plate(W, H)
-    inner.poly([(W * .5, dy0 + (H - dy0) * .14), (W * .72, dy0 + (H - dy0) * .45), (W * .5, H), (W * .28, dy0 + (H - dy0) * .45)])
+    gx, gy = sum(x for x, _ in q) / 4, sum(y for _, y in q) / 4
+    inner.poly([(gx + (x - gx) * .72, gy + (y - gy) * .72) for x, y in q])
     bases = Plate(W, H)
-    for x, y in ((W * .5, dy0 + 6 * u), (W * .82, dy0 + (H - dy0) * .45), (W * .18, dy0 + (H - dy0) * .45)):
+    for x, y in q:
         bases.poly([(x, y - 9 * u), (x + 12 * u, y), (x, y + 9 * u), (x - 12 * u, y)])
-    knock = np.maximum(ball.mask() * (1 - P['r'].mask()), stars.mask())
+    tm_ = trail.mask()
+    knock = np.maximum(np.maximum(ball.mask() * (1 - P['r'].mask()), stars.mask()), tm_)
     knock = np.maximum(knock, bases.mask())
     dm = dia.mask() * (1 - inner.mask())
     extra = []
@@ -2176,7 +2261,8 @@ def render_sports(spec, W, H, text=None, seed=0):
         knock = np.maximum(knock, text_mask(W, H, f"{text['years']}　{text['romaji']}", ImageFont.truetype(FONT, int(W * .028)), (W * .5, H * .97), anchor='mm'))
         extra = [(RED, pn.mask())]
     pnm = extra[0][1] if extra else 0
-    layers = [(NAVY, P['n'].mask() * (1 - ball.mask()) * (1 - pnm)), (GREEN, P['g'].mask() * (1 - dm) * (1 - P['n'].mask() * (Y < hy))), (BROWN, dm), (RED, P['r'].mask())] + extra
+    fm = forest.mask()
+    layers = [(NAVY, P['n'].mask() * (1 - ball.mask()) * (1 - pnm) * (1 - fm)), (GREEN, fm), (GREEN, P['g'].mask() * (1 - dm) * (1 - P['n'].mask() * (Y < hy))), (BROWN, dm), (RED, P['r'].mask())] + extra
     return print_inks(layers, W, H, rng, nrng, '#f3ecda', u, knock=knock, misreg=2)
 
 
@@ -2212,7 +2298,7 @@ def render_bingata(spec, W, H, text=None, seed=0):
         row += 1
     P['b'].rect(0, wy0 - rr, W, H)
     # 花（赤・紫）と葉（緑）、雲（青）を散らす
-    for i in range(int(16 * W * H / 1.2e6)):
+    for i in range(int(30 * W * H / 1.2e6)):
         cx, cy = rng.uniform(0, W), rng.uniform(0, wy0)
         r = rng.uniform(28, 60) * u
         flower(P['r'] if i % 3 else P['p'], cx, cy, r, 5, rng.uniform(0, 1))
@@ -2221,17 +2307,19 @@ def render_bingata(spec, W, H, text=None, seed=0):
         cx, cy = rng.uniform(0, W), rng.uniform(.05, .6) * H
         for j in range(4):
             P['b'].ellipse(cx + j * 26 * u, cy - (j % 2) * 10 * u, 22 * u, 16 * u)
-    # 中央の窓：紙の色の円に、新しい街（ヤシとビル）
-    wx, wy, wr = W * .5, H * (.48 if portrait else .44), min(W, H) * (.27 if portrait else .3)
+    # 文様は全面に。新しい街は右寄りの縦長の窓（反物の一枚を切り取ったように）
+    wx0, wx1 = (W * .42, W * .9) if portrait else (W * .56, W * .9)
+    wy0_, wy1 = H * .1, wy0 - rr * 1.6
     win = Plate(W, H)
-    win.ellipse(wx, wy, wr, wr)
+    win.rect(wx0, wy0_, wx1, wy1)
     city = Plate(W, H)
-    sc = Scene(W, H, seed, (wy + wr * .55) / H)
+    gb = wy1 - (wy1 - wy0_) * .12
+    sc = Scene(W, H, seed, gb / H)
     sc.r = rng
-    skyline(sc, city, rng, wy + wr * .55, 60, 220, 30, 50, ('b', 't'), x0=wx - wr, x1=wx + wr)
-    sc.palm(city, wx - wr * .5, wr * .8, wy + wr * .55)
-    sc.palm(city, wx + wr * .55, wr * .7, wy + wr * .55)
-    city.rect(wx - wr, wy + wr * .55, wx + wr, wy + wr)
+    skyline(sc, city, rng, gb, 80, 320, 30, 50, ('b', 't'), x0=wx0, x1=wx1)
+    sc.palm(city, wx0 + (wx1 - wx0) * .2, (wx1 - wx0) * .55, gb)
+    sc.palm(city, wx0 + (wx1 - wx0) * .8, (wx1 - wx0) * .45, gb)
+    city.rect(wx0, gb, wx1, wy1)
     wm = win.mask()
     cm = city.mask() * wm
     others = np.maximum.reduce([P['r'].mask(), P['p'].mask(), P['g'].mask(), P['b'].mask()]) * (1 - wm)
@@ -2239,21 +2327,33 @@ def render_bingata(spec, W, H, text=None, seed=0):
     knock = wave.mask() * (1 - wm) * (ygrid(W, H) > wy0 - rr)
     extra = []
     if text:
-        ft, tl = fit_title(text['title'], W * .075, W * .8)
-        bx0, by0 = W * .1, H * .04
-        bh = ft.size * 1.25 * len(tl) + 30 * u
+        # 題名は左の縦長の短冊に縦書き（長ければ2行、右の行から読む）
+        title = text['title']
+        avail = wy1 - wy0_ - 40 * u
+        fsz = min(W * .075, avail / (len(title) * 1.06))
+        cols = [title]
+        if fsz < W * .052:
+            best = min(range(3, len(title) - 2), key=lambda i: (title[i - 1] not in 'のがにでをとはへ、', abs(i - len(title) / 2)))
+            cols = [title[:best], title[best:]]
+            fsz = min(W * .075, avail / (max(len(c) for c in cols) * 1.06))
+        ft = ImageFont.truetype(FONT, int(fsz))
+        cw = fsz * 1.35
+        bw = cw * len(cols) + 30 * u
+        bx0, by0 = W * .08, wy0_
         box = Plate(W, H)
-        box.rect(bx0, by0, W - bx0, by0 + bh)
+        box.rect(bx0, by0, bx0 + bw, wy1)
         t = Plate(W, H)
-        y = by0 + 15 * u
-        for ln in tl:
-            t.text((W * .5, y), ln, ft, anchor='mt', stroke=W * .0012)
-            y += ft.size * 1.25
+        for j, c in enumerate(cols):
+            vtext(t, bx0 + bw - 15 * u - cw * (j + .5), by0 + 20 * u, c, ft)
         bm = box.mask()
         others *= 1 - bm
         outline = np.maximum(outline * (1 - bm), edges(bm, 5))
         knock = np.maximum(knock * (1 - bm), bm * (1 - t.mask()))
-        knock = np.maximum(knock, text_mask(W, H, f"{text['place']}　{text['years']}", ImageFont.truetype(FONT, int(W * .028)), (W * .5, H * .965), anchor='mm', stroke=u))
+        fc = ImageFont.truetype(FONT, int(W * .024))
+        cap = f"{text['place']}　{text['years']}"
+        if fc.getlength(cap) > (wx1 - wx0) * .92:
+            fc = ImageFont.truetype(FONT, int(fc.size * (wx1 - wx0) * .92 / fc.getlength(cap)))
+        knock = np.maximum(knock, text_mask(W, H, cap, fc, ((wx0 + wx1) / 2, (gb + wy1) / 2), anchor='mm', stroke=u * .5))
         extra = [(INK, t.mask())]
     layers = [
         (YEL, (1 - wm) * (1 - others) * .95),
@@ -2355,11 +2455,11 @@ SPECS = {
     'kunitachi': dict(scene='kunitachi', inks=['sunflower', 'orange', 'green', 'lagoon'], romaji='KUNITACHI, TOKYO', sun=(.5, .34), horizon=.6),
     'nerima': dict(scene='nerima', inks=['yellow', 'orange', 'teal', 'green'], romaji='NERIMA, TOKYO', sun=(.78, .3)),
     'tama': dict(scene='tama', inks=['aqua', 'pink', 'teal', 'federal'], romaji='TAMA NEW TOWN', sun=(.3, .3)),
-    'kosugi': dict(scene='kosugi', inks=['pink', 'yellow', 'purple', 'navy'], romaji='MUSASHI-KOSUGI, KAWASAKI', sun=(.66, .28)),
+    'kosugi': dict(kosei=dict(layout='rays'), scene='kosugi', inks=['pink', 'yellow', 'purple', 'navy'], romaji='MUSASHI-KOSUGI, KAWASAKI', sun=(.66, .28)),
     'shimokita': dict(scene='shimokita', inks=['sunflower', 'red', 'blue', 'black'], romaji='SHIMOKITAZAWA, TOKYO', sun=(.3, .26)),
     'toyama': dict(moku=dict(sky='#1f3f66', mtn='#5b7d96', accent='#c23b2c', ground='#6d7a52'), scene='toyama', inks=['aqua', 'red', 'federal', 'black'], romaji='TOYAMA CITY', sun=(.75, .24), stripes=False),
     'ota': dict(scene='ota', inks=['orange', 'yellow', 'brown', 'black'], romaji='OTA, TOKYO', sun=(.7, .32)),
-    'toyosu': dict(scene='toyosu', inks=['aqua', 'orange', 'blue', 'navy'], romaji='TOYOSU, TOKYO', sun=(.25, .3)),
+    'toyosu': dict(kosei=dict(layout='wedge'), scene='toyosu', inks=['aqua', 'orange', 'blue', 'navy'], romaji='TOYOSU, TOKYO', sun=(.25, .3)),
     'logistics': dict(scene='logistics', inks=['lightgray', 'orange', 'federal', 'black'], romaji='KEN-O EXPRESSWAY', sun=(.16, .3), skymax=.5),
     'kyoto': dict(moku=dict(sky='#2a3d63', mtn='#6a7f6a', accent='#cf4a2c', mist='#efc2b0', ground='#8a7a5a'), scene='kyoto', inks=['pink', 'red', 'burgundy', 'black'], romaji='KYOTO', sun=(.35, .3)),
     'yubari': dict(scene='yubari', inks=['aqua', 'red', 'federal', 'navy'], romaji='YUBARI, HOKKAIDO', sun=(.24, .26), paper='#f2f0ea', stripes=False),
