@@ -1676,6 +1676,6 @@
     else { cam.x += VW / 2 - toScreen(cx, cy)[0]; cam.y += VH / 2 - toScreen(cx, cy)[1]; }
   });
   // 動作確認用
-  window.__diorama = { FAC_OBJS, nearestProtected, selectFac, facAnchor, get selectedFac() { return selectedFac; }, pickAt, get paused() { return paused; }, get cam() { return { ...cam }; }, select, ZONES, LAYOUT, neighborsOf, fit, pickZone, toScreen, W, REP, ZBLOCKS, SIGN_STATS, setXray(v) { xray = v; }, get selected() { return selected; } };
+  window.__diorama = { rectGap, get hovered() { return hovered; }, tileAt, gateClosed, train, FAC_OBJS, nearestProtected, selectFac, facAnchor, get selectedFac() { return selectedFac; }, pickAt, get paused() { return paused; }, get cam() { return { ...cam }; }, select, ZONES, LAYOUT, neighborsOf, fit, pickZone, toScreen, W, REP, ZBLOCKS, SIGN_STATS, setXray(v) { xray = v; }, get selected() { return selected; } };
   requestAnimationFrame(frame);
 })();

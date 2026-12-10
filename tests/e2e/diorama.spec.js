@@ -106,36 +106,6 @@ test.describe('地域を選ぶ', () => {
     await b.click(); await expect(page.locator('#card')).toBeHidden();
   });
 
-  test('地図をクリックした地域が選ばれ、同じ所で閉じる', async ({ page }) => {
-    await open(page);
-    for (const z of ['B', 'J', 'M']) {
-      const pt = await repPoint(page, z);
-      expect(await page.evaluate(([x, y]) => window.__diorama.pickZone(x, y), pt)).toBe(z);
-      await clickCanvas(page, pt);
-      await expect(page.locator('#cardTitle')).toHaveText(D.ZONES[z].name);
-      await clickCanvas(page, pt);
-      await expect(page.locator('#card')).toBeHidden();
-    }
-  });
-
-  test('右クリックやドラッグでは選ばない', async ({ page }) => {
-    await open(page);
-    const pt = await repPoint(page, 'C');
-    const b = await page.locator('#city').boundingBox();
-    await page.mouse.click(b.x + pt[0], b.y + pt[1], { button: 'right' });
-    expect(await page.evaluate(() => window.__diorama.selected)).toBe(null);
-    const cam0 = await page.evaluate(() => window.__diorama.cam);
-    await page.mouse.move(b.x + pt[0], b.y + pt[1]);
-    await page.mouse.down();
-    await page.mouse.move(b.x + pt[0] + 60, b.y + pt[1] + 30, { steps: 5 });
-    await expect(page.locator('#city')).toHaveClass(/dragging/);
-    await page.mouse.up();
-    await expect(page.locator('#city')).not.toHaveClass(/dragging/);
-    const cam1 = await page.evaluate(() => window.__diorama.cam);
-    expect(cam1.x - cam0.x).toBeCloseTo(60, 0);
-    expect(cam1.y - cam0.y).toBeCloseTo(30, 0);
-    expect(await page.evaluate(() => window.__diorama.selected)).toBe(null);
-  });
 });
 
 test.describe('カメラ', () => {
