@@ -90,128 +90,168 @@
   const bInfo = key => SIM_BUILDINGS[key] || { name: key || '—', f: 0, kind: 'vacant' };
   const floorsOf = cell => (cell.f != null ? +cell.f : +(bInfo(cell.b).f || 0));
 
-  // ---------- 疑似アイソメトリックのジオラマ（SVG） ----------
+  // ---------- 2.5次元のジオラマ（SVG） ----------
+  // 光は西（画面の左上）から。上面がいちばん明るく、南面（左下）は中間、東面（右下）が暗い。影は東（右下）へ落ちる。
   const TW = 120, TH = 60; // 1区画の菱形の幅・高さ
+  const GAP = .045; // 区画のあいだの道路（格子単位）
+  const BASE_D = 28; // 地盤の厚み(px)
   const P = (x, y, z) => [((x - y) * TW / 2), ((x + y) * TH / 2 - (z || 0))];
   const pts = arr => arr.map(p => P(p[0], p[1], p[2]).map(v => v.toFixed(1)).join(',')).join(' ');
   const poly = (arr, fill, extra) => `<polygon points="${pts(arr)}" fill="${fill}"${extra || ''}/>`;
   const floorPx = f => (f <= 10 ? f * 8 : Math.min(190, 80 + (f - 10) * 2.75)); // 50階でも収まるよう頭打ち
+  const BUILDING_KINDS = ['house', 'low', 'mid', 'tower', 'shop', 'big', 'factory', 'warehouse', 'temple'];
 
-  // 直方体（上面・東面・南面）
-  function box(x0, y0, x1, y1, h, col, z0) {
+  // 共有の模様：窓（面の傾きに合わせて斜めにした格子）、足元の陰り、上面の照り
+  const DEFS = `<defs>
+    <pattern id="winS" width="10" height="8" patternUnits="userSpaceOnUse" patternTransform="skewY(26.565)"><rect x="2.6" y="1.8" width="5" height="3.8" rx=".6" fill="#29405f" fill-opacity=".38"/><rect x="2.6" y="1.8" width="2" height="1.4" fill="#fff" fill-opacity=".35"/></pattern>
+    <pattern id="winE" width="10" height="8" patternUnits="userSpaceOnUse" patternTransform="skewY(-26.565)"><rect x="2.6" y="1.8" width="5" height="3.8" rx=".6" fill="#1b2a40" fill-opacity=".42"/></pattern>
+    <linearGradient id="ao" x1="0" y1="0" x2="0" y2="1"><stop offset=".45" stop-color="#0b1424" stop-opacity="0"/><stop offset="1" stop-color="#0b1424" stop-opacity=".3"/></linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".35"/><stop offset=".6" stop-color="#fff" stop-opacity="0"/></linearGradient>
+    <linearGradient id="waterG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7cc3ee"/><stop offset="1" stop-color="#3f88c5"/></linearGradient>
+    <clipPath id="landClip"><polygon points="${pts([[0, 0], [3, 0], [3, 3], [0, 3]])}"/></clipPath>
+  </defs>`;
+
+  // 直方体（上面・東面・南面）。win=窓の模様を重ねる
+  function box(x0, y0, x1, y1, h, col, z0, win) {
     z0 = z0 || 0; const z1 = z0 + h;
-    return poly([[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], mix(col, .18)) +
-      poly([[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]], shade(col, .12)) +
-      poly([[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]], shade(col, .3));
-  }
-  // 階ごとの線（窓の段）
-  function floorLines(x0, y0, x1, y1, h, f) {
-    if (f < 2) return '';
-    const step = f > 20 ? 5 : 1, out = [];
-    for (let i = step; i < f; i += step) {
-      const z = h * i / f;
-      out.push(`<polyline points="${pts([[x1, y0, z], [x1, y1, z], [x0, y1, z]])}" class="fl"/>`);
-    }
-    return out.join('');
+    const top = [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]];
+    const E = [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]];
+    const S = [[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]];
+    let s = poly(top, mix(col, .25)) + poly(top, 'url(#sheen)') + poly(E, shade(col, .32)) + poly(S, shade(col, .1));
+    if (win && h > 12) s += poly(S, 'url(#winS)') + poly(E, 'url(#winE)');
+    if (h > 6) s += poly(E, 'url(#ao)') + poly(S, 'url(#ao)');
+    s += `<polyline points="${pts([[x0, y1, z1], [x0, y0, z1], [x1, y0, z1]])}" class="rim"/>`;
+    return s;
   }
   function gable(x0, y0, x1, y1, h, rh, col) { // 切妻屋根（棟は東西方向）
     const ym = (y0 + y1) / 2;
-    return poly([[x0, y0, h], [x1, y0, h], [x1, ym, h + rh], [x0, ym, h + rh]], shade(col, .05)) +
-      poly([[x0, y1, h], [x1, y1, h], [x1, ym, h + rh], [x0, ym, h + rh]], shade(col, .25)) +
-      poly([[x1, y0, h], [x1, y1, h], [x1, ym, h + rh]], shade(col, .12));
+    return poly([[x0, y0, h], [x1, y0, h], [x1, ym, h + rh], [x0, ym, h + rh]], shade(col, .18)) +
+      poly([[x0, y1, h], [x1, y1, h], [x1, ym, h + rh], [x0, ym, h + rh]], mix(col, .08)) +
+      poly([[x1, y0, h], [x1, y1, h], [x1, ym, h + rh]], shade(col, .38)) +
+      `<polyline points="${pts([[x0, ym, h + rh], [x1, ym, h + rh]])}" class="rim"/>`;
   }
   function tree(x, y, s) {
     const [bx, by] = P(x, y, 0);
-    return `<line x1="${bx}" y1="${by}" x2="${bx}" y2="${by - 8 * s}" stroke="#6b4a2b" stroke-width="2"/>` +
-      `<circle cx="${bx}" cy="${by - 12 * s}" r="${7 * s}" fill="#3f9a4f"/><circle cx="${bx - 2 * s}" cy="${by - 14 * s}" r="${3.5 * s}" fill="#6cc07a"/>`;
+    const f = v => v.toFixed(1);
+    return `<ellipse cx="${f(bx + 7 * s)}" cy="${f(by + 1.5 * s)}" rx="${f(9 * s)}" ry="${f(3.6 * s)}" fill="#0b1424" fill-opacity=".2"/>` +
+      `<line x1="${f(bx)}" y1="${f(by)}" x2="${f(bx)}" y2="${f(by - 8 * s)}" stroke="#6b4a2b" stroke-width="${f(2 * s)}" stroke-linecap="round"/>` +
+      `<circle cx="${f(bx)}" cy="${f(by - 13 * s)}" r="${f(7.5 * s)}" fill="#2f7d40"/>` +
+      `<circle cx="${f(bx - 1.6 * s)}" cy="${f(by - 14.5 * s)}" r="${f(5.6 * s)}" fill="#4fa25a"/>` +
+      `<circle cx="${f(bx - 3 * s)}" cy="${f(by - 16.5 * s)}" r="${f(2.6 * s)}" fill="#8fd18f"/>`;
   }
 
-  function drawBuilding(cell, x, y) { // x,y = 区画の北西角（格子単位）
+  // 建物を描き、影の足形（footprint と高さ）を shadows に足す
+  function drawBuilding(cell, x, y, shadows) {
     const info = bInfo(cell.b), kind = info.kind || 'vacant', f = floorsOf(cell);
     const h = floorPx(Math.max(f, 1));
     const i0 = .2, i1 = .8; let s = '', top = 0;
     const X0 = x + i0, Y0 = y + i0, X1 = x + i1, Y1 = y + i1;
+    const sh = (a, b, c, d, hh) => shadows && shadows.push([a, b, c, d, hh]);
     switch (kind) {
-      case 'house': s = box(X0, Y0 + .05, X1, Y1 - .05, h, '#efe6d6') + gable(X0 - .03, Y0, X1 + .03, Y1, h, 12, '#b5553c'); top = h + 12; break;
-      case 'low': s = box(X0, Y0, X1, Y1, h, '#e9e2d0') + floorLines(X0, Y0, X1, Y1, h, f); top = h; break;
-      case 'mid': s = box(x + .18, y + .22, x + .82, y + .78, h, '#d9dee6') + floorLines(x + .18, y + .22, x + .82, y + .78, h, f); top = h; break;
-      case 'tower': s = box(x + .32, y + .32, x + .68, y + .68, h, '#aebccc') + floorLines(x + .32, y + .32, x + .68, y + .68, h, f); top = h; break;
-      case 'shop': s = box(X0, Y0, X1, Y1, h, '#f2e2c6') +
-        poly([[X1, Y0, 9], [X1 + .06, Y0, 5], [X1 + .06, Y1, 5], [X1, Y1, 9]], '#d9534f') +
-        poly([[X0, Y1, 9], [X0, Y1 + .06, 5], [X1, Y1 + .06, 5], [X1, Y1, 9]], '#e46f6b'); top = h; break;
-      case 'big': s = box(x + .1, y + .12, x + .9, y + .88, h, '#e3d9ee') +
-        poly([[x + .9, y + .3, h * .75], [x + .9, y + .7, h * .75], [x + .9, y + .7, h * .45], [x + .9, y + .3, h * .45]], '#c0392b'); top = h; break;
+      case 'house': s = box(X0, Y0 + .05, X1, Y1 - .05, h, '#efe6d6') + gable(X0 - .03, Y0, X1 + .03, Y1, h, 12, '#b5553c'); top = h + 12; sh(X0, Y0, X1, Y1, h + 8); break;
+      case 'low': s = box(X0, Y0, X1, Y1, h, '#e9e2d0', 0, true); top = h; sh(X0, Y0, X1, Y1, h); break;
+      case 'mid': s = box(x + .18, y + .22, x + .82, y + .78, h, '#d9dee6', 0, true) + box(x + .3, y + .34, x + .5, y + .5, 6, '#b9c2ce', h); top = h + 6; sh(x + .18, y + .22, x + .82, y + .78, h); break;
+      case 'tower': s = box(x + .32, y + .32, x + .68, y + .68, h, '#aebccc', 0, true) + box(x + .36, y + .36, x + .64, y + .64, 8, '#8fa0b4', h) +
+        `<line x1="${P(x + .5, y + .5, h + 8)[0]}" y1="${P(x + .5, y + .5, h + 8)[1]}" x2="${P(x + .5, y + .5, h + 20)[0]}" y2="${P(x + .5, y + .5, h + 20)[1]}" stroke="#6b7a8c" stroke-width="1.5"/>`;
+        top = h + 20; sh(x + .32, y + .32, x + .68, y + .68, h); break;
+      case 'shop': s = box(X0, Y0, X1, Y1, h, '#f2e2c6', 0, true) +
+        poly([[X1, Y0, 9], [X1 + .07, Y0, 5], [X1 + .07, Y1, 5], [X1, Y1, 9]], '#c84440') +
+        poly([[X0, Y1, 9], [X0, Y1 + .07, 5], [X1, Y1 + .07, 5], [X1, Y1, 9]], '#e46f6b'); top = h; sh(X0, Y0, X1, Y1, h); break;
+      case 'big': s = box(x + .1, y + .12, x + .9, y + .88, h, '#e3d9ee', 0, true) +
+        poly([[x + .9, y + .3, h * .75], [x + .9, y + .7, h * .75], [x + .9, y + .7, h * .45], [x + .9, y + .3, h * .45]], '#c0392b') +
+        poly([[x + .3, y + .88, h * .7], [x + .7, y + .88, h * .7], [x + .7, y + .88, h * .5], [x + .3, y + .88, h * .5]], '#c0392b'); top = h; sh(x + .1, y + .12, x + .9, y + .88, h); break;
       case 'factory': {
         const fh = Math.max(h, 14);
         s = box(x + .12, y + .15, x + .88, y + .85, fh, '#c9ced6');
-        for (let k = 0; k < 3; k++) { // のこぎり屋根
+        for (let k = 0; k < 3; k++) { // のこぎり屋根（北側に採光窓）
           const a = x + .12 + k * .253, b = a + .253;
-          s += poly([[a, y + .15, fh], [b, y + .15, fh + 10], [b, y + .85, fh + 10], [a, y + .85, fh]], k % 2 ? '#9aa6b4' : '#aab5c2');
-          s += poly([[b, y + .15, fh], [b, y + .85, fh], [b, y + .85, fh + 10], [b, y + .15, fh + 10]], '#7d8a99');
+          s += poly([[a, y + .15, fh], [b, y + .15, fh + 10], [b, y + .85, fh + 10], [a, y + .85, fh]], k % 2 ? '#a3aebb' : '#b3bdc9');
+          s += poly([[b, y + .15, fh], [b, y + .85, fh], [b, y + .85, fh + 10], [b, y + .15, fh + 10]], '#5d6d80');
         }
         s += box(x + .2, y + .2, x + .28, y + .28, fh + 34, '#8b5a4a');
-        top = fh + 34; break;
+        s += `<circle cx="${P(x + .26, y + .24, fh + 44)[0]}" cy="${P(x + .26, y + .24, fh + 44)[1]}" r="5" class="smoke"/><circle cx="${P(x + .3, y + .2, fh + 54)[0]}" cy="${P(x + .3, y + .2, fh + 54)[1]}" r="7" class="smoke s2"/>`;
+        top = fh + 34; sh(x + .12, y + .15, x + .88, y + .85, fh + 6); sh(x + .2, y + .2, x + .28, y + .28, fh + 34); break;
       }
       case 'warehouse': s = box(x + .08, y + .25, x + .92, y + .75, h, '#cfc6b4') +
-        poly([[x + .5, y + .75, 0], [x + .7, y + .75, 0], [x + .7, y + .75, h * .6], [x + .5, y + .75, h * .6]], '#8e8573'); top = h; break;
-      case 'temple': s = box(x + .3, y + .3, x + .7, y + .7, Math.max(h, 12), '#a56a43') +
-        poly([[x + .2, y + .2, Math.max(h, 12)], [x + .8, y + .2, Math.max(h, 12)], [x + .5, y + .5, Math.max(h, 12) + 18]], '#4a4f57') +
-        poly([[x + .8, y + .2, Math.max(h, 12)], [x + .8, y + .8, Math.max(h, 12)], [x + .5, y + .5, Math.max(h, 12) + 18]], '#3a3e45') +
-        poly([[x + .2, y + .8, Math.max(h, 12)], [x + .8, y + .8, Math.max(h, 12)], [x + .5, y + .5, Math.max(h, 12) + 18]], '#2c3036');
-        s += tree(x + .15, y + .85, .8); top = Math.max(h, 12) + 18; break;
+        poly([[x + .5, y + .75, 0], [x + .7, y + .75, 0], [x + .7, y + .75, h * .6], [x + .5, y + .75, h * .6]], '#8e8573');
+        if (h > 20) for (let k = 1; k < f; k++) s += `<polyline points="${pts([[x + .08, y + .75, h * k / f], [x + .92, y + .75, h * k / f], [x + .92, y + .25, h * k / f]])}" class="fl"/>`;
+        top = h; sh(x + .08, y + .25, x + .92, y + .75, h); break;
+      case 'temple': {
+        const th = Math.max(h, 12);
+        s = box(x + .3, y + .3, x + .7, y + .7, th, '#a56a43') +
+          poly([[x + .2, y + .2, th], [x + .8, y + .2, th], [x + .5, y + .5, th + 18]], '#5a606a') +
+          poly([[x + .8, y + .2, th], [x + .8, y + .8, th], [x + .5, y + .5, th + 18]], '#30343a') +
+          poly([[x + .2, y + .8, th], [x + .8, y + .8, th], [x + .5, y + .5, th + 18]], '#454a52');
+        s += tree(x + .15, y + .85, .8); top = th + 18; sh(x + .2, y + .2, x + .8, y + .8, th + 8); break;
+      }
       case 'farm':
         s = poly([[x + .08, y + .08], [x + .92, y + .08], [x + .92, y + .92], [x + .08, y + .92]], '#a9864f');
-        for (let k = 1; k < 7; k++) { const yy = y + .08 + k * .12; s += `<polyline points="${pts([[x + .1, yy], [x + .9, yy]])}" stroke="#5f8f3a" stroke-width="3" stroke-linecap="round"/>`; }
+        for (let k = 1; k < 7; k++) { const yy = y + .08 + k * .12; s += `<polyline points="${pts([[x + .1, yy, 2], [x + .9, yy, 2]])}" stroke="#4f8a33" stroke-width="3.2" stroke-linecap="round"/><polyline points="${pts([[x + .1, yy, 3.4], [x + .9, yy, 3.4]])}" stroke="#7fbf55" stroke-width="1.4" stroke-linecap="round" stroke-dasharray="2 3"/>`; }
         top = 4; break;
       case 'park':
-        s = poly([[x + .06, y + .06], [x + .94, y + .06], [x + .94, y + .94], [x + .06, y + .94]], '#8fd08a');
+        s = poly([[x + .06, y + .06], [x + .94, y + .06], [x + .94, y + .94], [x + .06, y + .94]], '#8fd08a') +
+          `<polyline points="${pts([[x + .06, y + .55], [x + .5, y + .5], [x + .94, y + .42]])}" stroke="#efe3c4" stroke-width="3" fill="none" stroke-linecap="round"/>`;
         s += tree(x + .25, y + .3, 1) + tree(x + .7, y + .25, 1.1) + tree(x + .3, y + .72, 1.05) + tree(x + .72, y + .7, .95);
         top = 24; break;
       case 'water':
-        s = poly([[x + .02, y + .02], [x + .98, y + .02], [x + .98, y + .98], [x + .02, y + .98]], '#5da9df');
-        for (let k = 1; k < 4; k++) { const yy = y + k * .25; s += `<polyline points="${pts([[x + .2, yy], [x + .4, yy - .04], [x + .6, yy], [x + .8, yy - .04]])}" stroke="#d6efff" stroke-width="1.5" fill="none"/>`; }
+        s = poly([[x + .02, y + .02], [x + .98, y + .02], [x + .98, y + .98], [x + .02, y + .98]], 'url(#waterG)') +
+          poly([[x + .02, y + .02], [x + .98, y + .02], [x + .98, y + .1], [x + .02, y + .1]], '#0b1424', ' fill-opacity=".18"');
+        for (let k = 1; k < 4; k++) { const yy = y + k * .25; s += `<polyline class="wave" points="${pts([[x + .2, yy], [x + .4, yy - .04], [x + .6, yy], [x + .8, yy - .04]])}" stroke="#e3f4ff" stroke-width="1.5" fill="none" stroke-linecap="round"/>`; }
         top = 2; break;
       case 'rail':
         s = poly([[x + .02, y + .3], [x + .98, y + .3], [x + .98, y + .7], [x + .02, y + .7]], '#9b8f80');
         for (let k = 0; k < 9; k++) { const xx = x + .07 + k * .108; s += `<polyline points="${pts([[xx, y + .33], [xx, y + .67]])}" stroke="#5b4a3a" stroke-width="2.5"/>`; }
-        s += `<polyline points="${pts([[x + .02, y + .42], [x + .98, y + .42]])}" stroke="#444" stroke-width="1.5"/><polyline points="${pts([[x + .02, y + .58], [x + .98, y + .58]])}" stroke="#444" stroke-width="1.5"/>`;
+        s += `<polyline points="${pts([[x + .02, y + .42, 1], [x + .98, y + .42, 1]])}" stroke="#3a3f47" stroke-width="1.8"/><polyline points="${pts([[x + .02, y + .58, 1], [x + .98, y + .58, 1]])}" stroke="#3a3f47" stroke-width="1.8"/>`;
+        s += `<g class="train">${box(x + .04, y + .38, x + .46, y + .62, 11, '#e9eef2', 1, true)}${poly([[x + .04, y + .62, 4], [x + .46, y + .62, 4], [x + .46, y + .62, 6], [x + .04, y + .62, 6]], '#2b8a5a')}</g>`;
         top = 3; break;
       case 'road':
-        s = poly([[x + .02, y + .25], [x + .98, y + .25], [x + .98, y + .75], [x + .02, y + .75]], '#6b7280') +
+        s = poly([[x + .02, y + .25], [x + .98, y + .25], [x + .98, y + .75], [x + .02, y + .75]], '#5f6672') +
           `<polyline points="${pts([[x + .05, y + .5], [x + .95, y + .5]])}" stroke="#f4f4f4" stroke-width="1.5" stroke-dasharray="6 5"/>`;
+        s += `<g class="car">${box(x + .08, y + .3, x + .26, y + .44, 7, '#d64545', 0)}</g><g class="car c2">${box(x + .6, y + .56, x + .78, y + .7, 7, '#f2f2ee', 0)}</g>`;
         s += tree(x + .15, y + .15, .7) + tree(x + .55, y + .15, .7) + tree(x + .3, y + .87, .7) + tree(x + .75, y + .87, .7);
         top = 14; break;
       default: // vacant
         s = poly([[x + .12, y + .12], [x + .88, y + .12], [x + .88, y + .88], [x + .12, y + .88]], '#c9b48f', ' stroke="#8a7550" stroke-dasharray="3 3" stroke-width="1"');
         top = 2;
     }
-    const isBld = ['house', 'low', 'mid', 'tower', 'shop', 'big', 'factory', 'warehouse', 'temple'].includes(kind);
-    return { svg: s, top, floors: isBld ? f : 0 };
+    return { svg: s, top, floors: BUILDING_KINDS.includes(kind) ? f : 0 };
+  }
+
+  // 影：足形を東（+x）へ伸ばした形。高さ 67px で1区画ぶん、最大2.4区画
+  function shadowPoly([x0, y0, x1, y1, h]) {
+    const d = Math.min(2.4, h / 67);
+    return `<polygon points="${pts([[x0, y0], [x1 + d, y0], [x1 + d, y1], [x0, y1]])}"/>`;
   }
 
   function diorama(sc, grid, changed) {
-    const parts = [], tags = [];
+    const tiles = [], blds = [], tags = [], shadows = [];
     const order = [];
     for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) order.push([r, c]);
     order.sort((a, b) => (a[0] + a[1]) - (b[0] + b[1]) || a[1] - b[1]);
-    // 地盤の側面
-    parts.push(poly([[3, 0, 0], [3, 3, 0], [3, 3, -10], [3, 0, -10]], '#9a8b74') + poly([[0, 3, 0], [3, 3, 0], [3, 3, -10], [0, 3, -10]], '#7d6f5b'));
+    // 地盤：アスファルトの天端・土の断面（地層）・芝の縁
+    const D = BASE_D;
+    let base = poly([[3, 0, 0], [3, 3, 0], [3, 3, -D], [3, 0, -D]], '#6e5d48') + poly([[0, 3, 0], [3, 3, 0], [3, 3, -D], [0, 3, -D]], '#8a7660');
+    for (const [z, col] of [[-4, '#5c8a3e'], [-11, '#7b6750'], [-19, '#6a5843']]) {
+      base += `<polyline points="${pts([[0, 3, z], [3, 3, z], [3, 0, z]])}" stroke="${col}" stroke-width="${z === -4 ? 3 : 1.4}" fill="none"/>`;
+    }
+    base += poly([[0, 0], [3, 0], [3, 3], [0, 3]], '#7d838d');
+    for (const k of [1, 2]) base += `<polyline points="${pts([[k, 0], [k, 3]])}" class="lane"/><polyline points="${pts([[0, k], [3, k]])}" class="lane"/>`;
     for (const [r, c] of order) {
       const cell = grid[r][c], x = c, y = r, key = r + ',' + c;
       const zc = zcolor(cell.z), info = bInfo(cell.b);
-      const b = drawBuilding(cell, x, y);
+      const b = drawBuilding(cell, x, y, shadows);
       const isNew = changed.has(key), isHome = r === 1 && c === 1;
       const f = b.floors;
       const name = cell.label ? `${cell.label}（${info.name}）` : info.name;
       const aria = `${DIRS[r][c]}：${name}${f ? `・${f}階` : ''}・${zname(cell.z)}${isNew ? '・この章で変化' : ''}`;
-      let g = `<g class="cell${isNew ? ' chg' : ''}" data-r="${r}" data-c="${c}" tabindex="0" role="listitem" aria-label="${esc(aria)}">`;
-      g += poly([[x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1]], mix(zc, .45), ` class="tile" stroke="${shade(zc, .25)}" stroke-width="1"`);
-      g += b.svg;
-      if (isNew) g += poly([[x + .03, y + .03], [x + .97, y + .03], [x + .97, y + .97], [x + .03, y + .97]], 'none', ' class="pulse"');
-      g += '</g>';
-      parts.push(g);
+      const g0 = x + GAP, g1 = x + 1 - GAP, h0 = y + GAP, h1 = y + 1 - GAP;
+      let t = `<g class="cell${isNew ? ' chg' : ''}" data-r="${r}" data-c="${c}" tabindex="0" role="listitem" aria-label="${esc(aria)}">`;
+      t += poly([[g0, h0], [g1, h0], [g1, h1], [g0, h1]], mix(zc, .45), ` class="tile" stroke="${mix(zc, .7)}" stroke-width="1.2"`);
+      if (isNew) t += poly([[g0 + .02, h0 + .02], [g1 - .02, h0 + .02], [g1 - .02, h1 - .02], [g0 + .02, h1 - .02]], 'none', ' class="pulse"');
+      tiles.push(t + '</g>');
+      blds.push(`<g class="bld${isNew ? ' chg' : ''}" data-r="${r}" data-c="${c}">${b.svg}</g>`);
       const [cx, cy] = P(x + .5, y + .5, b.top);
-      if (f) tags.push(`<g class="flabel" transform="translate(${cx.toFixed(1)},${(cy - 6).toFixed(1)})" aria-hidden="true"><rect x="-15" y="-10" width="30" height="15" rx="3"/><text y="1.5">${f}F</text></g>`);
+      if (f) tags.push(`<g class="flabel${f <= 2 && !isNew ? ' sm' : ''}" transform="translate(${cx.toFixed(1)},${(cy - 6).toFixed(1)})" aria-hidden="true"><rect x="-15" y="-10" width="30" height="15" rx="3"/><text y="1.5">${f}F</text></g>`);
       if (isNew) { const ty = cy - (f ? 26 : 10) - (isHome ? 46 : 0); tags.push(`<g class="newtag" transform="translate(${cx.toFixed(1)},${ty.toFixed(1)})" aria-hidden="true"><rect x="-18" y="-10" width="36" height="15" rx="7.5"/><text y="1.5">変化</text></g>`); }
       if (isHome) { const hy = cy - (f ? 18 : 6); tags.push(`<g class="homepin" transform="translate(${cx.toFixed(1)},${hy.toFixed(1)})" aria-hidden="true"><path d="M0 0 L-6 -10 A8 8 0 1 1 6 -10 Z"/><circle cy="-13" r="3" fill="#fff"/><rect x="-30" y="-40" width="60" height="16" rx="8"/><text y="-28.5">あなたの家</text></g>`); }
     }
@@ -221,12 +261,54 @@
       const b = drawBuilding(grid[r][c], c, r);
       minY = Math.min(minY, P(c + .5, r + .5, b.top)[1] - (r === 1 && c === 1 ? 90 : 46));
     }
-    const vb = `-${TW * 1.5 + 12} ${minY.toFixed(0)} ${TW * 3 + 24} ${(TH * 3 + 22 - minY).toFixed(0)}`;
+    const vb = `-${TW * 1.5 + 14} ${minY.toFixed(0)} ${TW * 3 + 28} ${(TH * 3 + D + 26 - minY).toFixed(0)}`;
     const summary = '3×3区画のあなたの家のまわり。' + [0, 1, 2].map(r => [0, 1, 2].map(c => {
       const cell = grid[r][c], f = floorsOf(cell), k = bInfo(cell.b).kind;
-      return `${DIRS[r][c]}は${cell.label || bInfo(cell.b).name}${f && !['farm', 'park', 'water', 'rail', 'road', 'vacant'].includes(k) ? `（${f}階）` : ''}`;
+      return `${DIRS[r][c]}は${cell.label || bInfo(cell.b).name}${f && BUILDING_KINDS.includes(k) ? `（${f}階）` : ''}`;
     }).join('、')).join('、') + '。';
-    return `<svg class="sim-svg" viewBox="${vb}" role="img" aria-label="${esc(summary)}"><g role="list">${parts.join('')}</g>${tags.join('')}<text class="compass" x="${-TW * 1.5 + 4}" y="${(minY + 16).toFixed(0)}">北↗</text></svg>`;
+    return `<svg class="sim-svg" viewBox="${vb}" role="img" aria-label="${esc(summary)}">${DEFS}<g aria-hidden="true">${base}</g>` +
+      `<g role="list">${tiles.join('')}</g>` +
+      `<g class="shadows" clip-path="url(#landClip)" aria-hidden="true">${shadows.map(shadowPoly).join('')}</g>` +
+      `<g class="blds" aria-hidden="true">${blds.join('')}</g>${tags.join('')}<text class="compass" x="${-TW * 1.5 + 4}" y="${(minY + 16).toFixed(0)}">北↗</text></svg>`;
+  }
+
+  // ジオラマの舞台：背景ポスター（話ごと）＋年代の色調＋ジオラマ
+  // 画風：auto＝街のイメージに合わせた既定（js/posters.js）。選んだ画風がない街は既定に戻す
+  const ART = typeof SIM_ART !== 'undefined' ? SIM_ART : { names: { screen: 'シルクスクリーン' }, cities: {} };
+  let artPref = 'auto';
+  try { artPref = localStorage.getItem('simArt') || 'auto'; } catch (e) { /* 保存できない環境 */ }
+  function artOf(sc) {
+    const c = ART.cities[sc.id] || { def: 'screen', has: ['screen'] };
+    return artPref !== 'auto' && c.has.includes(artPref) ? artPref : c.def;
+  }
+  const img = (kind, sc) => `img/sim/${kind}/${encodeURIComponent(sc.id)}.${artOf(sc)}.webp`;
+  const bgUrl = sc => img('bg', sc);
+  const posterUrl = sc => img('poster', sc);
+  const thumbUrl = sc => img('thumb', sc);
+  const posterSmall = sc => img('poster-s', sc);
+  // 画風の選択肢：話の画面ではその街で選べるもの、一覧では全部の街に共通のもの
+  function artPicker(sc) {
+    const all = Object.keys(ART.names);
+    const common = all.filter(k => Object.values(ART.cities).every(c => c.has.includes(k)));
+    const keys = sc ? (ART.cities[sc.id] || { has: ['screen'] }).has : common;
+    const def = sc ? (ART.cities[sc.id] || {}).def : null;
+    const opts = [['auto', sc && def ? `街に合わせる（${ART.names[def]}）` : '街に合わせる（おすすめ）']].concat(keys.map(k => [k, ART.names[k]]));
+    const cur = keys.includes(artPref) ? artPref : 'auto';
+    return `<label class="sim-art">ポスターの作風 <select data-art>${opts.map(([k, v]) => `<option value="${k}"${k === cur ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select></label>`;
+  }
+  function bindArt() {
+    const sel = app.querySelector('[data-art]');
+    if (!sel) return;
+    sel.addEventListener('change', () => {
+      artPref = sel.value;
+      try { localStorage.setItem('simArt', artPref); } catch (e) { /* 保存できない環境 */ }
+      render(false);
+      const again = app.querySelector('[data-art]'); if (again) again.focus();
+    });
+  }
+  const era = y => (y < 1975 ? 'old' : y < 1995 ? 'mid' : 'new');
+  function stage(sc, svg, year, dusk) {
+    return `<div class="sim-stage${dusk ? ' dusk' : ''}" data-era="${era(year)}"><div class="sim-bg" aria-hidden="true" style="background-image:url('${bgUrl(sc)}')"></div>${svg}<div class="sim-tip" hidden></div></div>`;
   }
 
   function legend(grid) {
@@ -262,22 +344,26 @@
       <p>工業専用地域は、工業の利便を増進するための地域で、<strong>住宅は建てられません（寮・寄宿舎も不可）</strong>。店舗・飲食店、学校、病院、老人ホームなども建てられないため、ここで「生まれ育つ」ことは原則として起こりません。</p>
       <p>大きな工場やコンビナートが並ぶ臨海部などに指定されます。用途地域は「何を建ててよいか」で街の役割を分けている、ということがよく分かる地域です。</p></div>` : '';
     const card = s => `<li><button type="button" class="sim-scard" data-start="${esc(s.id)}">
-      <span class="t">${esc(s.title)}</span>${toneBadge(s.tone)}
+      <span class="th" aria-hidden="true"><img src="${thumbUrl(s)}" alt="""" loading="lazy" decoding="async"></span><span class="t">${esc(s.title)}</span>${toneBadge(s.tone)}
       <span class="pl">${esc(s.place)}</span><span class="zs">${(s.births || []).map(z => `<i style="--zc:${zcolor(z)}" title="${esc(zname(z))}"></i>`).join('')}${esc((s.births || []).map(z => ZONES[z] ? ZONES[z].short : z).join('・'))}</span></button></li>`;
     // 地方ごとにまとめて表示（region がなければ「その他」）
     const regions = [];
     for (const s of LIST) { const r = s.region || 'その他'; if (!regions.includes(r)) regions.push(r); }
     if (typeof SIM_REGIONS !== 'undefined') regions.sort((a, b) => (SIM_REGIONS.indexOf(a) + 1 || 99) - (SIM_REGIONS.indexOf(b) + 1 || 99));
     const list = regions.map(r => `<h3 class="sim-region">${esc(r)}</h3><ul class="sim-slist">${LIST.filter(s => (s.region || 'その他') === r).map(card).join('')}</ul>`).join('');
-    app.innerHTML = `<section class="sim-panel sim-intro">
+    const strip = LIST.map(s => `<img src="${posterSmall(s)}" alt="""" loading="lazy" decoding="async" width="180" height="252">`).join('');
+    app.innerHTML = `<section class="sim-hero" aria-hidden="true"><div class="track">${strip}${strip}</div></section>
+    <section class="sim-panel sim-intro">
       <h2>どこに生まれますか？</h2>
       <p>生まれる場所＝用途地域を選ぶと、現実の都市開発を参考にした物語で、あなたの家のまわりが数十年でどう変わるかを体験できます。用途地域ごとに、建てられるもの・建てられないものが決まっています。</p>
       ${HAS_DATA ? '' : '<p class="sim-warn">シナリオのデータ（js/scenarios.js）を読み込めませんでした。</p>'}
       <div class="sim-zones">${btns}</div>${info}
+      <p class="sim-artrow">${artPicker()}</p>
     </section>
     <section class="sim-panel"><h2>シナリオ一覧</h2>${list}</section>`;
     app.querySelectorAll('[data-zone]').forEach(b => b.addEventListener('click', () => chooseZone(b.dataset.zone)));
     app.querySelectorAll('[data-start]').forEach(b => b.addEventListener('click', () => start(b.dataset.start)));
+    bindArt();
     if (state.info === 'M') app.querySelector('.sim-mnote').scrollIntoView({ block: 'nearest' });
   }
   function chooseZone(z) {
@@ -292,8 +378,8 @@
     const z = state.pickZone, list = scenariosFor(z);
     app.innerHTML = `<section class="sim-panel"><p class="sim-born" style="--zc:${zcolor(z)}"><i></i>生まれ：${esc(zname(z))}</p>
       <h2 tabindex="-1">この地域の物語を選んでください</h2>
-      <ul class="sim-slist big">${list.map(s => `<li><button type="button" class="sim-scard" data-start="${esc(s.id)}">
-        <span class="t">${esc(s.title)}</span>${toneBadge(s.tone)}<span class="pl">${esc(s.place)}｜${esc(s.birthYear)}年生まれ</span>
+      <ul class="sim-slist big">${list.map(s => `<li><button type="button" class="sim-scard has-poster" data-start="${esc(s.id)}">
+        <span class="po" aria-hidden="true"><img src="${posterSmall(s)}" alt="""" loading="lazy" decoding="async"></span><span class="t">${esc(s.title)}</span>${toneBadge(s.tone)}<span class="pl">${esc(s.place)}｜${esc(s.birthYear)}年生まれ</span>
         <span class="sm">${esc(s.summary)}</span>${s.inspiredBy ? `<span class="ib">参考：${esc(s.inspiredBy)}</span>` : ''}</button></li>`).join('')}</ul>
       <button type="button" class="sim-btn ghost" data-home>← 生まれを選び直す</button></section>`;
     app.querySelectorAll('[data-start]').forEach(b => b.addEventListener('click', () => start(b.dataset.start, z)));
@@ -372,8 +458,8 @@
     <div class="sim-play">
       <section class="sim-panel sim-map" aria-label="家のまわりの地図">
         <div class="sim-maphead"><span class="sim-born" style="--zc:${zcolor(state.zone)}"><i></i>生まれ：${esc(zname(state.zone))}</span><span class="pl">${esc(sc.place)}</span></div>
-        <div class="sim-stage">${diorama(sc, g, changed)}<div class="sim-tip" hidden></div></div>
-        ${legend(g)}
+        ${stage(sc, diorama(sc, g, changed), ch.year)}
+        <div class="sim-mapfoot">${legend(g)}${artPicker(sc)}</div>
       </section>
       <section class="sim-panel sim-story">
         <p class="sim-when"><span class="yr">${esc(ch.year)}年</span><span class="age">あなたは${esc(age)}歳</span><span class="st">${esc(sc.title)}</span></p>
@@ -390,6 +476,7 @@
       </section>
     </div>`;
     bindCommon(sc);
+    bindArt();
     bindTips(g);
     const nb = app.querySelector('[data-next]'); if (nb) nb.addEventListener('click', () => go(step + 1));
     app.querySelector('[data-prev]').addEventListener('click', () => go(step - 1));
@@ -409,12 +496,14 @@
     <div class="sim-play">
       <section class="sim-panel sim-map" aria-label="最後の家のまわり">
         <div class="sim-maphead"><span class="sim-born" style="--zc:${zcolor(state.zone)}"><i></i>生まれ：${esc(zname(state.zone))}</span><span class="pl">${esc(sc.place)}</span></div>
-        <div class="sim-stage">${diorama(sc, g, new Set())}<div class="sim-tip" hidden></div></div>
-        ${legend(g)}
+        ${stage(sc, diorama(sc, g, new Set()), lastCh ? lastCh.year : sc.birthYear, true)}
+        <div class="sim-mapfoot">${legend(g)}${artPicker(sc)}</div>
       </section>
       <section class="sim-panel sim-story sim-ending">
         <p class="sim-when"><span class="yr">結末</span>${toneBadge(sc.tone)}${lastCh ? `<span class="age">${esc(lastCh.year)}年・${esc(age)}歳</span>` : ''}</p>
         <h2 id="chTitle" tabindex="-1">${esc(e.title || sc.title)}</h2>
+        <figure class="sim-poster"><img src="${posterUrl(sc)}" alt="「${esc(sc.title)}」の記念ポスター（${esc(ART.names[artOf(sc)] || '')}のイラスト）" width="800" height="1120" decoding="async">
+          <figcaption><a href="${posterUrl(sc)}" download="${esc(sc.id)}-${artOf(sc)}-poster.webp">ポスターを保存</a></figcaption></figure>
         <p class="text">${esc(e.text)}</p>
         ${e.lesson ? `<p class="lesson"><b>学び</b>${esc(e.lesson)}</p>` : ''}
         <h3>はじめと今の比較</h3>
@@ -430,6 +519,7 @@
       </section>
     </div>`;
     bindCommon(sc);
+    bindArt();
     bindTips(g);
     app.querySelector('[data-prev]').addEventListener('click', () => go(path.length - 1));
     app.querySelector('[data-again]').addEventListener('click', () => start(sc.id, state.zone));
@@ -441,33 +531,48 @@
     app.querySelectorAll('[data-step]').forEach(b => b.addEventListener('click', () => go(+b.dataset.step)));
   }
 
-  // 区画のツールチップ（ホバー・タップ・フォーカス）
+  // 区画のツールチップ（ホバー・タップ・フォーカス）。建物の上でも区画として扱う
   function bindTips(grid) {
     const stage = app.querySelector('.sim-stage'), tip = stage.querySelector('.sim-tip');
+    const cellEl = (r, c) => stage.querySelector(`.cell[data-r="${r}"][data-c="${c}"]`);
     const show = (el, ev) => {
       const r = +el.dataset.r, c = +el.dataset.c, cell = grid[r][c], info = bInfo(cell.b), f = floorsOf(cell);
-      const k = info.kind;
+      const k = info.kind, ce = cellEl(r, c);
       tip.innerHTML = `<b>${esc(cell.label || info.name)}</b>${cell.label ? `<span>${esc(info.name)}</span>` : ''}` +
-        `${f && !['farm', 'park', 'water', 'rail', 'road', 'vacant'].includes(k) ? `<span>${f}階建て</span>` : ''}<span class="z" style="--zc:${zcolor(cell.z)}"><i></i>${esc(zname(cell.z))}</span>`;
+        `${f && BUILDING_KINDS.includes(k) ? `<span>${f}階建て</span>` : ''}<span class="z" style="--zc:${zcolor(cell.z)}"><i></i>${esc(zname(cell.z))}</span>`;
       tip.hidden = false;
       const sr = stage.getBoundingClientRect();
       let x, y;
       if (ev && ev.clientX != null) { x = ev.clientX - sr.left; y = ev.clientY - sr.top; }
-      else { const b = el.querySelector('.tile').getBoundingClientRect(); x = b.left + b.width / 2 - sr.left; y = b.top + b.height / 2 - sr.top; }
+      else { const b = ce.querySelector('.tile').getBoundingClientRect(); x = b.left + b.width / 2 - sr.left; y = b.top + b.height / 2 - sr.top; }
       const tw = tip.offsetWidth, th = tip.offsetHeight;
       tip.style.left = Math.max(4, Math.min(sr.width - tw - 4, x + 12)) + 'px';
       tip.style.top = Math.max(4, Math.min(sr.height - th - 4, y + 12)) + 'px';
-      stage.querySelectorAll('.cell.hov').forEach(n => n.classList.remove('hov'));
-      el.classList.add('hov');
+      stage.querySelectorAll('.hov').forEach(n => n.classList.remove('hov'));
+      ce.classList.add('hov');
+      const bl = stage.querySelector(`.bld[data-r="${r}"][data-c="${c}"]`); if (bl) bl.classList.add('hov');
     };
-    const hide = () => { tip.hidden = true; stage.querySelectorAll('.cell.hov').forEach(n => n.classList.remove('hov')); };
-    stage.querySelectorAll('.cell').forEach(el => {
+    const hide = () => { tip.hidden = true; stage.querySelectorAll('.hov').forEach(n => n.classList.remove('hov')); };
+    stage.querySelectorAll('.cell, .bld').forEach(el => {
       el.addEventListener('pointermove', ev => show(el, ev));
       el.addEventListener('pointerdown', ev => show(el, ev));
+    });
+    stage.querySelectorAll('.cell').forEach(el => {
       el.addEventListener('focus', () => show(el));
       el.addEventListener('blur', hide);
     });
-    stage.addEventListener('pointerleave', ev => { if (ev.pointerType === 'mouse') hide(); });
+    // 奥行きの演出：マウスの位置で背景と模型を少しずらす（動きを減らす設定では止める）
+    const calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    stage.addEventListener('pointermove', ev => {
+      if (calm || ev.pointerType !== 'mouse') return;
+      const sr = stage.getBoundingClientRect();
+      stage.style.setProperty('--px', ((ev.clientX - sr.left) / sr.width * 2 - 1).toFixed(3));
+      stage.style.setProperty('--py', ((ev.clientY - sr.top) / sr.height * 2 - 1).toFixed(3));
+    });
+    stage.addEventListener('pointerleave', ev => {
+      stage.style.setProperty('--px', 0); stage.style.setProperty('--py', 0);
+      if (ev.pointerType === 'mouse') hide();
+    });
   }
 
   // ---------- URL ハッシュ ----------
