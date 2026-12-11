@@ -6,9 +6,15 @@
     "build": "node tools/build.js",
     "verify": "node tools/verify.js",
     "verify:sim": "node tools/verify-sim.js",
-    "posters": "python3 tools/posters/make_posters.py"
+    "posters": "python3 tools/posters/make_posters.py",
+    "test:e2e": "playwright test",
+    "test:mutation": "npm run test:mutation:sim && npm run test:mutation:diorama",
+    "test:mutation:sim": "stryker run tests/mutation/stryker.sim.conf.json",
+    "test:mutation:diorama": "stryker run tests/mutation/stryker.diorama.conf.json"
   },
   "devDependencies": {
-    "playwright": "^1.40.0"
+    "@playwright/test": "^1.63.0",
+    "@stryker-mutator/core": "^10.1.1",
+    "playwright": "^1.63.0"
   }
 }

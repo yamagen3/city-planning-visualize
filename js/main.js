@@ -1011,7 +1011,7 @@
         const end = closed ? W(gx + 0.85 * dir, gy, 5) : W(gx + 0.1 * dir, gy, 13);
         c.save(); c.setLineDash([1.5, 1.5]); line(c, W(gx, gy, 5), end, '#e53e3e', 1.1); c.restore();
         line(c, W(gx, gy, 5), end, 'rgba(255,255,255,.6)', 0.3);
-        if (closed && Math.floor(performance.now() / 400) % 2) { c.beginPath(); c.arc(top[0], top[1], 1.2, 0, 7); c.fillStyle = '#ff3b30'; c.fill(); }
+        if (closed && Math.floor(simT * 2.5) % 2) { c.beginPath(); c.arc(top[0], top[1], 1.2, 0, 7); c.fillStyle = '#ff3b30'; c.fill(); }
       }
     }
   }
@@ -1040,10 +1040,11 @@
     canvas.width = Math.round(VW * DPR); canvas.height = Math.round(VH * DPR);
     overlay.setAttribute('viewBox', `0 0 ${VW} ${VH}`);
   }
+  const MIN_ZOOM = 0.3; // fit と zoomAt で共通の最小倍率
   function fit() {
     const pad = 20, top = 50;
     const z = Math.min((VW - pad * 2) / (BOUNDS.x1 - BOUNDS.x0), (VH - top - pad) / (BOUNDS.y1 - BOUNDS.y0));
-    cam.zoom = Math.max(0.3, z);
+    cam.zoom = Math.max(MIN_ZOOM, z);
     cam.x = (VW - (BOUNDS.x1 - BOUNDS.x0) * cam.zoom) / 2 - BOUNDS.x0 * cam.zoom;
     cam.y = top + (VH - top - pad - (BOUNDS.y1 - BOUNDS.y0) * cam.zoom) / 2 - BOUNDS.y0 * cam.zoom;
     if (VW < 860) { // スマホ：全体だと小さすぎるので、駅を中心に拡大して表示（ドラッグで周囲を見られる）
@@ -1057,7 +1058,8 @@
   const toScreen = (wx, wy) => [cam.x + wx * cam.zoom, cam.y + wy * cam.zoom];
   const toWorld = (sx, sy) => [(sx - cam.x) / cam.zoom, (sy - cam.y) / cam.zoom];
   function zoomAt(f, sx, sy) {
-    const nz = Math.max(0.35, Math.min(5, cam.zoom * f));
+    if (!Number.isFinite(f) || f <= 0) return; // 0 や NaN で視点が壊れないようにする
+    const nz = Math.max(MIN_ZOOM, Math.min(5, cam.zoom * f));
     const [wx, wy] = toWorld(sx, sy);
     cam.zoom = nz; cam.x = sx - wx * nz; cam.y = sy - wy * nz;
   }
@@ -1068,7 +1070,7 @@
     const [wx, wy] = toWorld(sx, sy);
     for (let i = sorted.length - 1; i >= 0; i--) {
       const o = sorted[i];
-      if (!o.cv || !o.zone || (xray && TALL.has(o.kind))) continue;
+      if (!o.cv || !o.zone || (xray && TALL.has(o.kind) && !(o.fac && o.fac === selectedFac))) continue;
       if (alphaAt(o, wx, wy) > 60) return { zone: o.zone, fac: o.fac || null };
     }
     const gx = (wx / HW + wy / HH) / 2, gy = (wy / HH - wx / HW) / 2;
@@ -1079,19 +1081,20 @@
   const pointers = new Map();
   let drag = null, moved = false, pinch = null;
   canvas.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return; // 右・中ボタンでは選ばない
     canvas.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, { x: e.offsetX, y: e.offsetY });
     if (pointers.size === 1) { drag = { x: e.offsetX, y: e.offsetY, cx: cam.x, cy: cam.y }; moved = false; }
     if (pointers.size === 2) {
       const [a, b] = [...pointers.values()];
-      pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), z: cam.zoom }; drag = null; moved = true;
+      pinch = { d: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), z: cam.zoom }; drag = null; moved = true;
     }
   });
   canvas.addEventListener('pointermove', e => {
     if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.offsetX, y: e.offsetY });
     if (pinch && pointers.size === 2) {
       const [a, b] = [...pointers.values()];
-      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      const d = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
       zoomAt((pinch.z * d / pinch.d) / cam.zoom, (a.x + b.x) / 2, (a.y + b.y) / 2); userMoved = true;
       return;
     }
@@ -1118,7 +1121,7 @@
     if (pointers.size === 0) { drag = null; canvas.classList.remove('dragging'); }
   };
   canvas.addEventListener('pointerup', endPointer);
-  canvas.addEventListener('pointercancel', e => { pointers.delete(e.pointerId); drag = null; pinch = null; });
+  canvas.addEventListener('pointercancel', e => { pointers.delete(e.pointerId); drag = null; pinch = null; canvas.classList.remove('dragging'); });
   canvas.addEventListener('pointerleave', () => setHover(null));
   canvas.addEventListener('wheel', e => { e.preventDefault(); userMoved = true; zoomAt(Math.exp(-e.deltaY * 0.0015), e.offsetX, e.offsetY); }, { passive: false });
 
@@ -1554,7 +1557,11 @@
   document.getElementById('btnXray').addEventListener('click', e => { xray = !xray; e.currentTarget.setAttribute('aria-pressed', xray); });
   document.getElementById('btnPause').addEventListener('click', e => setPaused(!paused));
   function setPaused(v) { paused = v; btnPause.textContent = paused ? '再生' : '一時停止'; btnPause.title = paused ? '動きを再開' : '動きを一時停止'; }
-  if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) setPaused(true);
+  if (window.matchMedia) { // 動きを減らす設定：開いたときと、途中で切り替えたときに合わせる
+    const mq = matchMedia('(prefers-reduced-motion: reduce)');
+    if (mq.matches) setPaused(true);
+    if (mq.addEventListener) mq.addEventListener('change', ev => setPaused(ev.matches));
+  }
   document.getElementById('btnZoomIn').addEventListener('click', () => { userMoved = true; zoomAt(1.25, VW / 2, VH / 2); });
   document.getElementById('btnZoomOut').addEventListener('click', () => { userMoved = true; zoomAt(0.8, VW / 2, VH / 2); });
   document.getElementById('btnFit').addEventListener('click', () => { userMoved = false; fit(); });
@@ -1665,10 +1672,10 @@
     const pw = VW, ph = VH;
     const [cx, cy] = toWorld(pw / 2, ph / 2);
     resize();
-    if (!userMoved || Math.abs(VW - pw) > 40) { fit(); if (selected) ensureVisible(selected); }
+    if (!userMoved || Math.abs(VW - pw) > 40) { fit(); if (selected) ensureVisible(selected); else if (selectedFac) ensureVisibleAt(facAnchor(selectedFac)); }
     else { cam.x += VW / 2 - toScreen(cx, cy)[0]; cam.y += VH / 2 - toScreen(cx, cy)[1]; }
   });
   // 動作確認用
-  window.__diorama = { FAC_OBJS, nearestProtected, selectFac, facAnchor, get selectedFac() { return selectedFac; }, pickAt, get paused() { return paused; }, get cam() { return { ...cam }; }, select, ZONES, LAYOUT, neighborsOf, fit, pickZone, toScreen, W, REP, ZBLOCKS, SIGN_STATS, setXray(v) { xray = v; }, get selected() { return selected; } };
+  window.__diorama = { rectGap, get hovered() { return hovered; }, tileAt, gateClosed, train, FAC_OBJS, nearestProtected, selectFac, facAnchor, get selectedFac() { return selectedFac; }, pickAt, get paused() { return paused; }, get cam() { return { ...cam }; }, select, ZONES, LAYOUT, neighborsOf, fit, pickZone, toScreen, W, REP, ZBLOCKS, SIGN_STATS, setXray(v) { xray = v; }, get selected() { return selected; } };
   requestAnimationFrame(frame);
 })();
