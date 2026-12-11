@@ -24,7 +24,7 @@ if (si > 0) {
   for (const [file, f] of Object.entries(prev.files)) for (const m of f.mutants) {
     if (m.status !== 'Survived') continue;
     const { start, end } = m.location;
-    ranges.push(`${file}:${start.line}:${start.column}-${end.line}:${end.column}`);
+    ranges.push(`${file}:${start.line}:${Math.max(0, start.column - 1)}-${end.line}:${end.column + 1}`); // 列の数え方の違いで漏れないよう前後に1文字広げる
   }
   for (let i = 0; i < ranges.length; i += 80) chunks.push(ranges.slice(i, i + 80));
 } else {
