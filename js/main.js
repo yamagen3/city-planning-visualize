@@ -576,11 +576,23 @@
     addObj({
       x: x - 0.15, y: y - 0.15, w: 0.3, d: 0.3, ht: th + r * 2 + 2, kind: 'tree', pad: r + 2, vol: [circlePts(x, y, r / 23, th + r * 0.5).concat(circlePts(x, y, r / 32, th + r * 1.5)), boxPts(x - 0.03, y - 0.03, 0.06, 0.06, 0, th)],
       draw(c) {
-        const p = W(x, y, 0);
-        line(c, p, [p[0], p[1] - th], '#6b4e34', 1.2);
-        c.beginPath(); c.arc(p[0], p[1] - th - r * 0.8, r, 0, Math.PI * 2); c.fillStyle = shade(c1, 0.85); c.fill();
-        c.beginPath(); c.arc(p[0] - r * 0.25, p[1] - th - r * 1.05, r * 0.7, 0, Math.PI * 2); c.fillStyle = c1; c.fill();
-        c.beginPath(); c.arc(p[0] - r * 0.4, p[1] - th - r * 1.25, r * 0.3, 0, Math.PI * 2); c.fillStyle = 'rgba(255,255,255,.18)'; c.fill();
+        const p = W(x, y, 0), v = hash(x, y, 11);
+        line(c, p, [p[0], p[1] - th - r * 0.4], '#6b4e34', 1.3); line(c, [p[0] - 0.35, p[1]], [p[0] - 0.35, p[1] - th], '#957250', 0.5);
+        const cx = p[0], cy = p[1] - th - r * 0.85, dark = mix(shade(c1, 0.6), '#24407a', 0.22), light = mix(c1, '#fff2a8', 0.32);
+        const ball = (dx, dy, k, col) => { c.beginPath(); c.arc(cx + dx * r, cy + dy * r, k * r, 0, 7); c.fillStyle = col; c.fill(); };
+        if (v < 0.18) { // 針葉樹：三段の円錐
+          for (let i = 0; i < 3; i++) {
+            const yb = cy + r * (0.8 - i * 0.75), wd = r * (0.95 - i * 0.2), tp = yb - r * 1.25;
+            c.beginPath(); c.moveTo(cx, tp); c.lineTo(cx + wd, yb); c.quadraticCurveTo(cx, yb + wd * 0.5, cx - wd, yb); c.closePath(); c.fillStyle = shade(c1, 0.72); c.fill();
+            c.beginPath(); c.moveTo(cx, tp); c.lineTo(cx + wd * 0.1, yb + wd * 0.25); c.quadraticCurveTo(cx - wd * 0.6, yb + wd * 0.2, cx - wd, yb); c.closePath(); c.fillStyle = shade(c1, 1.02); c.fill();
+          }
+          return;
+        }
+        // 広葉樹：葉のかたまりを、暗い側から明るい側へ重ねる
+        for (const [dx, dy, k] of [[0.42, 0.25, 0.62], [-0.45, 0.28, 0.6], [0, 0.35, 0.66], [0.12, -0.35, 0.72]]) ball(dx, dy, k, dark);
+        for (const [dx, dy, k] of [[0.3, 0.05, 0.55], [-0.42, 0.12, 0.54], [-0.05, 0.12, 0.6], [-0.02, -0.42, 0.62]]) ball(dx, dy, k, c1);
+        for (const [dx, dy, k] of [[-0.48, -0.02, 0.33], [-0.18, -0.55, 0.38], [0.2, -0.18, 0.26]]) ball(dx, dy, k, light);
+        for (let i = 0; i < 9; i++) { const a = hash(x, i, 1) * 6.3, q = Math.sqrt(hash(y, i, 2)) * 0.85; ball(Math.cos(a) * q, Math.sin(a) * q - 0.08, 0.09, i % 2 ? rgba(light, 0.9) : rgba(dark, 0.55)); }
       }
     });
   }
@@ -901,8 +913,30 @@
         prism(c, sx + 0.1, 15.62, 3.8, 0.45, 9.2, 0.8, '#5c7a99', '#4f6a85', '#435a71');
       }
     });
-    // 港のクレーン
+    // 街灯（商業・住居地域）と電柱（低層の住宅地）
     curZone = null;
+    for (let by = 0; by < ROWS; by++) for (let bx = 1; bx < COLS; bx++) {
+      const low = z => 'ABH'.includes(z), l = LAYOUT[by][bx - 1], r = LAYOUT[by][bx], px = bx * PITCH + 0.06, py = by * PITCH + 3;
+      if (low(l) && low(r)) {
+        addObj({
+          x: px - 0.1, y: py - 0.1, w: 0.2, d: 0.2, ht: 24, kind: 'pole', vol: [boxPts(px - 0.03, py - 0.03, 0.06, 0.06, 0, 19)],
+          draw(c) {
+            line(c, W(px, py), W(px, py, 19), '#8f9299', 1.1); line(c, [W(px, py)[0] - 0.3, W(px, py)[1]], [W(px, py, 19)[0] - 0.3, W(px, py, 19)[1]], '#c9cbd0', 0.4);
+            line(c, W(px - 0.16, py, 18), W(px + 0.16, py, 18), '#6b6e76', 0.7); line(c, W(px - 0.13, py, 16), W(px + 0.13, py, 16), '#6b6e76', 0.7);
+            prism(c, px - 0.02, py - 0.04, 0.1, 0.1, 12, 2.6, '#c5c9ce', '#a9aeb5', '#80879a');
+          }
+        });
+        const next = LAYOUT[by + 1];
+        if (next && by !== 2 && low(next[bx - 1]) && low(next[bx])) addObj({
+          x: px - 0.16, y: py, w: 0.32, d: PITCH, ht: 20, kind: 'wire', vol: [],
+          draw(c) { for (const [o, z] of [[-0.14, 18], [0.14, 18], [0, 16]]) { const a = W(px + o, py, z), b = W(px + o, py + PITCH, z); c.beginPath(); c.moveTo(a[0], a[1]); c.quadraticCurveTo((a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + 4, b[0], b[1]); c.strokeStyle = 'rgba(45,50,70,.55)'; c.lineWidth = 0.35; c.stroke(); } }
+        });
+      } else if ('CDEFGIJ'.includes(l) && 'CDEFGIJ'.includes(r)) for (const y of [py - 1, py + 1]) addObj({
+        x: px - 0.1, y: y - 0.1, w: 0.4, d: 0.2, ht: 15, kind: 'lamp', vol: [boxPts(px - 0.02, y - 0.02, 0.04, 0.04, 0, 12)],
+        draw(c) { line(c, W(px, y), W(px, y, 12), '#4d5563', 0.8); line(c, W(px, y, 12), W(px + 0.26, y, 12.6), '#4d5563', 0.7); line(c, W(px + 0.16, y, 12.2), W(px + 0.3, y, 12.5), '#fff3c4', 1); }
+      });
+    }
+    // 港のクレーン
     addObj({
       x: 46.3, y: 7.2, w: 1.2, d: 1.2, ht: 60, kind: 'crane',
       draw(c) {
@@ -918,7 +952,7 @@
     for (let i = 0; i < 6; i++) {
       const cx = 46.15 + (i % 2) * 0.85, cy = 9.0 + Math.floor(i / 2) * 0.9;
       const col = ['#c0392b', '#2980b9', '#27ae60', '#e67e22', '#8e44ad', '#16a085'][i];
-      addObj({ x: cx, y: cy, w: 0.7, d: 0.32, ht: 10, kind: 'container', draw(c) { prism(c, cx, cy, 0.7, 0.32, 0, 3.4, shade(col, 1.1), col, shade(col, 0.75), 'rgba(0,0,0,.25)'); prism(c, cx, cy, 0.7, 0.32, 3.4, 3.4, shade(col, 1.0), shade(col, 0.9), shade(col, 0.7), 'rgba(0,0,0,.25)'); } });
+      addObj({ x: cx, y: cy, w: 0.7, d: 0.32, ht: 10, kind: 'container', draw(c) { prism(c, cx, cy, 0.7, 0.32, 0, 3.4, shade(col, 1.1), col, shade(col, 0.75), 'rgba(0,0,0,.25)'); prism(c, cx, cy, 0.7, 0.32, 3.4, 3.4, shade(col, 1.0), shade(col, 0.9), shade(col, 0.7), 'rgba(0,0,0,.25)'); for (let k = 1; k < 12; k++) line(c, W(cx + 0.7 * k / 12, cy + 0.32, 0.3), W(cx + 0.7 * k / 12, cy + 0.32, 6.5), 'rgba(10,15,40,.18)', 0.35); edgeLight(c, { x: cx, y: cy, w: 0.7, d: 0.32 }, 3.4, 3.4, 0.5); } });
     }
   }
 
@@ -952,8 +986,8 @@
    * ============================================================ */
   const SURF_COL = { grass: '#bcd89a', pave: '#d8d3c9', concrete: '#c8c5be', field: '#b6c873', paddy: '#93c9a4', park: '#a3d47f', parking: '#9da2a9', yard: '#d9c39c', plaza: '#e5dccd' };
   const DEFAULT_SURF = { A: 'grass', B: 'grass', H: 'field', C: 'grass', D: 'grass', E: 'grass', F: 'pave', G: 'pave', I: 'pave', J: 'pave', K: 'concrete', L: 'concrete', M: 'concrete' };
-  const G_X0 = -MH * HW - 6, G_Y0 = -6;
-  const G_W = (MW + MH) * HW + 12, G_H = (MW + MH) * HH + SLAB + 14;
+  const G_X0 = -MH * HW - 40, G_Y0 = -10;
+  const G_W = (MW + MH) * HW + 80, G_H = (MW + MH) * HH + SLAB + 50;
   const GS = SS;
 
   // 建物の落ち影。重なっても濃くならないように、別の版に塗ってから一度に重ねる
@@ -973,37 +1007,104 @@
     });
   }
 
+  // 台座：地層の断面・海の断面・木の台・机に落ちる影
+  function drawBase(c) {
+    for (let i = 9; i >= 0; i--) { const e = 0.3 + i * 0.12; poly(c, qT(-e + 0.5, -e, MW + e + 0.5, MH + e, -SLAB - 1), rgba('#1f2b4d', 0.035)); }
+    const slab = (e, z1, z0, l, r) => { poly(c, qL(MH + e, -e, MW + e, z0, z1), l); poly(c, qR(MW + e, -e, MH + e, z0, z1), r); };
+    const wave = (k, z, a) => z + Math.sin(k * 0.7 + z) * a + Math.sin(k * 1.9 + z * 3) * a * 0.5;
+    slab(0, 0, -SLAB + 6, '#a9835a', '#7a5f55');
+    const layers = [[-3.2, 0.5, '#8d6843', '#684e4a'], [-8, 0.9, '#74533a', '#553f42'], [-12.5, 0.7, '#5f4635', '#46363e']];
+    for (const [z, a, l, r] of layers) {
+      const P = [], Q = [];
+      for (let k = 0; k <= MW; k += 0.5) P.push(W(k, MH, wave(k, z, a)));
+      for (let k = MH; k >= 0; k -= 0.5) Q.push(W(MW, k, wave(MW + MH - k, z, a)));
+      poly(c, [...P, W(MW, MH, -SLAB + 6), W(0, MH, -SLAB + 6)], l);
+      poly(c, [...Q, W(MW, 0, -SLAB + 6), W(MW, MH, -SLAB + 6)], r);
+    }
+    for (let i = 0; i < 260; i++) { // 小石
+      const L = i % 3 > 0, u = hash(i, 1) * (L ? MW : MH), z = -4 - hash(i, 2) * 10, p = L ? W(u, MH, z) : W(MW, u, z), k = 0.4 + hash(i, 3) * 0.7;
+      c.beginPath(); c.ellipse(p[0], p[1], k * 1.3, k, 0, 0, 7); c.fillStyle = hash(i, 4) > 0.5 ? 'rgba(235,215,180,.4)' : 'rgba(40,26,24,.35)'; c.fill();
+    }
+    // 海の断面（透ける水）
+    const wg = (p, h, l) => { const g = c.createLinearGradient(0, 0, l ? -0.4 * h : 0.4 * h, 0.8 * h); g.addColorStop(0, l ? '#58aedb' : '#3f86bd'); g.addColorStop(1, l ? '#1f5f97' : '#174a80'); c.save(); c.translate(p[0], p[1]); return g; };
+    const gl = wg(W(LAND_W, MH), 10, true); poly(c, qL(MH, LAND_W, MW, -10, 0).map(q => { const o = W(LAND_W, MH); return [q[0] - o[0], q[1] - o[1]]; }), gl); c.restore();
+    const gr = wg(W(MW, MH), 10, false); poly(c, qR(MW, 0, MH, -10, 0).map(q => { const o = W(MW, MH); return [q[0] - o[0], q[1] - o[1]]; }), gr); c.restore();
+    line(c, W(LAND_W, MH), W(MW, MH), 'rgba(225,246,255,.85)', 0.8); line(c, W(MW, MH), W(MW, 0), 'rgba(205,232,250,.7)', 0.8);
+    line(c, W(0, MH, -0.4), W(LAND_W, MH, -0.4), 'rgba(255,246,225,.7)', 0.8);
+    // 木の台
+    slab(0.25, -SLAB + 6, -SLAB, '#6d4a33', '#4c3536');
+    poly(c, [W(-0.25, MH + 0.25, -SLAB + 6), W(MW + 0.25, MH + 0.25, -SLAB + 6), W(MW, MH, -SLAB + 6), W(0, MH, -SLAB + 6)], '#a77a55');
+    poly(c, [W(MW + 0.25, MH + 0.25, -SLAB + 6), W(MW + 0.25, -0.25, -SLAB + 6), W(MW, 0, -SLAB + 6), W(MW, MH, -SLAB + 6)], '#8d6750');
+    for (const z of [-SLAB + 4.4, -SLAB + 2.4]) { line(c, W(-0.25, MH + 0.25, z), W(MW + 0.25, MH + 0.25, z), 'rgba(30,15,10,.22)', 0.5); line(c, W(MW + 0.25, MH + 0.25, z), W(MW + 0.25, -0.25, z), 'rgba(20,10,20,.22)', 0.5); }
+  }
+  // 海面：岸から沖へ深くなる色と、波、岸の白い泡
+  function drawSea(c) {
+    const a = W(LAND_W, MH / 2), b = [a[0] + SEA_W * 0.4 * HW, a[1] - SEA_W * 0.8 * HW * -1];
+    const g = c.createLinearGradient(a[0], a[1], b[0], b[1]);
+    g.addColorStop(0, '#7cc8dc'); g.addColorStop(0.18, '#56a9d3'); g.addColorStop(0.6, '#3d8bc2'); g.addColorStop(1, '#2f74b0');
+    poly(c, qT(LAND_W, 0, MW, MH, 0), g);
+    for (let i = 0; i < 420; i++) {
+      const x = LAND_W + 0.3 + hash(i, 5) * (SEA_W - 0.9), y = hash(i, 6) * MH, w = 0.12 + hash(i, 7) * 0.4, p = W(x, y), q = W(x + w, y);
+      c.beginPath(); c.moveTo(p[0], p[1]); c.quadraticCurveTo((p[0] + q[0]) / 2, (p[1] + q[1]) / 2 - 1.1, q[0], q[1]); c.strokeStyle = i % 3 ? 'rgba(255,255,255,.26)' : 'rgba(20,70,125,.28)'; c.lineWidth = 0.5; c.stroke();
+    }
+    for (const [o, al, lw] of [[0.1, 0.8, 1.2], [0.28, 0.35, 0.7]]) {
+      c.beginPath();
+      for (let y = 0; y <= MH; y += 0.25) { const quay = tileAt(LAND_W, Math.min(MH - 1, Math.floor(y))) === 'quay', p = W(LAND_W + (quay ? 2 : 0) + o + Math.sin(y * 3.1) * 0.05, y); y ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1]); }
+      c.strokeStyle = `rgba(255,255,255,${al})`; c.lineWidth = lw; c.stroke();
+    }
+  }
+  // 住宅地の生垣とブロック塀（高さが低いので地面の層に描く）
+  function drawFences(c) {
+    const seg = (x, y, w, d, hedge) => hedge ? prism(c, x, y, w, d, 0, 2.2, '#7dbb5c', '#5f9f4b', '#457a50') : prism(c, x, y, w, d, 0, 1.7, '#f0ece2', '#d5cfc2', '#a7a5ad');
+    const ok = (x, y) => 'ABH'.includes(zoneAtTile(x, y) || '-') && SURF[x + ',' + y] === 'grass';
+    for (let y = 0; y < MH; y++) for (let x = 0; x < LAND_W; x++) {
+      if (!ok(x, y)) continue;
+      const hedge = hash(Math.floor((x % PITCH - 1) / 2) + Math.floor(x / PITCH) * 7, Math.floor((y % PITCH - 1) / 2) + Math.floor(y / PITCH) * 5) > 0.45, gate = hash(x, y, 8) < 0.3;
+      const m = x % PITCH, n = y % PITCH;
+      if (n === 1) seg(x, y + 0.03, 1, 0.07, hedge);
+      if (m === 1) seg(x + 0.03, y, 0.07, 1, hedge);
+      if (m === 2 && ok(x + 1, y)) seg(x + 0.97, y, 0.05, 1, false);
+      if (n === 2 && ok(x, y + 1)) seg(x, y + 0.97, 1, 0.05, false);
+      if (m === 4 && !gate) seg(x + 0.9, y, 0.07, 1, hedge);
+      if (n === 4 && !(gate && m !== 4)) seg(x, y + 0.9, 1, 0.07, hedge);
+    }
+  }
+
   function renderGround(strong) {
     const cv = document.createElement('canvas');
     cv.width = G_W * GS; cv.height = G_H * GS;
     const c = cv.getContext('2d');
     c.setTransform(GS, 0, 0, GS, -G_X0 * GS, -G_Y0 * GS);
-    // 台座
-    poly(c, [W(0, MH, 0), W(MW, MH, 0), W(MW, MH, -SLAB), W(0, MH, -SLAB)], '#8a6a4a');
-    poly(c, [W(MW, 0, 0), W(MW, MH, 0), W(MW, MH, -SLAB), W(MW, 0, -SLAB)], '#6e5238');
-    line(c, W(0, MH, -4), W(MW, MH, -4), 'rgba(255,255,255,.15)', 1);
-    line(c, W(MW, 0, -4), W(MW, MH, -4), 'rgba(255,255,255,.1)', 1);
+    drawBase(c);
+    drawSea(c);
 
     for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
       const t = tileAt(x, y), q = qT(x, y, x + 1, y + 1, 0);
       if (t === 'sea') {
-        poly(c, q, (x + y) % 2 ? '#4f94c6' : '#5299cb');
-        if ((x * 7 + y * 3) % 5 === 0) line(c, W(x + 0.2, y + 0.5), W(x + 0.6, y + 0.5), 'rgba(255,255,255,.35)', 0.6);
         continue;
       }
-      if (t === 'quay') { poly(c, q, '#b9b5ad', 'rgba(0,0,0,.08)'); continue; }
+      if (t === 'quay') {
+        poly(c, q, '#c2beb5', 'rgba(38,47,92,.12)');
+        if (x === LAND_W + 1) { poly(c, qT(x + 0.86, y, x + 1, y + 1, 0), '#e0b93a'); for (let k = 0; k < 3; k++) poly(c, qT(x + 0.86, y + k / 3, x + 1, y + k / 3 + 0.16, 0), '#3d4048'); }
+        continue;
+      }
       if (t === 'road' || t === 'cross') {
-        poly(c, q, '#6f737a');
+        poly(c, q, '#6a6f79', '#6a6f79', 0.4);
+        for (let k = 0; k < 14; k++) { const p = W(x + hash(x, y, k), y + hash(y, k, x)); c.fillStyle = k % 2 ? 'rgba(255,255,255,.09)' : 'rgba(20,24,50,.12)'; c.fillRect(p[0], p[1], 0.7, 0.4); }
         const hor = y % PITCH === 0, ver = x % PITCH === 0;
         if (hor && !ver) {
-          poly(c, qT(x, y, x + 1, y + 0.12, 0), '#b8b4ab'); poly(c, qT(x, y + 0.88, x + 1, y + 1, 0), '#b8b4ab');
+          poly(c, qT(x, y, x + 1, y + 0.12, 0), '#c9c5bb'); poly(c, qT(x, y + 0.88, x + 1, y + 1, 0), '#c9c5bb');
           line(c, W(x + 0.15, y + 0.5), W(x + 0.55, y + 0.5), '#f4f1e8', 0.7);
           if (x % PITCH === 1 || x % PITCH === 4) for (let k = 0; k < 4; k++) poly(c, qT(x + (x % PITCH === 1 ? 0.12 : 0.7), y + 0.18 + k * 0.18, x + (x % PITCH === 1 ? 0.3 : 0.88), y + 0.27 + k * 0.18, 0), '#e9e6de');
         } else if (ver && !hor && t === 'road') {
-          poly(c, qT(x, y, x + 0.12, y + 1, 0), '#b8b4ab'); poly(c, qT(x + 0.88, y, x + 1, y + 1, 0), '#b8b4ab');
+          poly(c, qT(x, y, x + 0.12, y + 1, 0), '#c9c5bb'); poly(c, qT(x + 0.88, y, x + 1, y + 1, 0), '#c9c5bb');
           line(c, W(x + 0.5, y + 0.15), W(x + 0.5, y + 0.55), '#f4f1e8', 0.7);
           if (y % PITCH === 1 || y % PITCH === 4) for (let k = 0; k < 4; k++) poly(c, qT(x + 0.18 + k * 0.18, y + (y % PITCH === 1 ? 0.12 : 0.7), x + 0.27 + k * 0.18, y + (y % PITCH === 1 ? 0.3 : 0.88), 0), '#e9e6de');
         }
+        if (hor && ver) for (const [i, j] of [[0, 0], [0.88, 0], [0, 0.88], [0.88, 0.88]]) poly(c, qT(x + i, y + j, x + i + 0.12, y + j + 0.12, 0), '#c9c5bb');
+        // 縁石：車道側に落ちる細い影と、歩道の光る縁
+        if (hor && !ver) for (const [v, k] of [[0.12, 1], [0.88, 0]]) { line(c, W(x, y + v), W(x + 1, y + v), k ? 'rgba(25,30,60,.4)' : 'rgba(255,252,240,.75)', 0.5); }
+        if (ver && !hor) for (const [v, k] of [[0.12, 1], [0.88, 0]]) { line(c, W(x + v, y), W(x + v, y + 1), k ? 'rgba(25,30,60,.4)' : 'rgba(255,252,240,.75)', 0.5); }
         if (t === 'cross') {
           poly(c, qT(x, y + 0.3, x + 1, y + 0.7, 0), '#7c7f84');
           line(c, W(x, y + 0.38), W(x + 1, y + 0.38), '#d0d0d0', 0.8); line(c, W(x, y + 0.62), W(x + 1, y + 0.62), '#d0d0d0', 0.8);
@@ -1019,15 +1120,30 @@
       const z = zoneAtTile(x, y), s = SURF[x + ',' + y] || DEFAULT_SURF[z];
       const base = SURF_COL[s];
       const zc = ZONES[z].color;
-      poly(c, q, mix(base, zc, strong ? 0.62 : 0.2), 'rgba(0,0,0,.05)');
+      const tone = mix(base, zc, strong ? 0.62 : 0.2);
+      poly(c, q, tone, tone, 0.4);
+      if (s === 'grass' || s === 'park' || s === 'yard') for (let k = 0; k < 16; k++) { // 芝や土のむら
+        const p = W(x + hash(x, y, k + 20), y + hash(y, k, x + 40)), a = hash(k, x, y);
+        c.fillStyle = a > 0.5 ? rgba(mix(tone, '#fffbd0', 0.5), 0.55) : rgba(mix(tone, '#1f5a3a', 0.45), 0.35);
+        if (s === 'yard') c.fillRect(p[0], p[1], 0.8, 0.4); else { c.beginPath(); c.ellipse(p[0], p[1], 0.8 + a * 1.2, 0.4 + a * 0.5, 0, 0, 7); c.fill(); }
+      }
+      if (s === 'pave' || s === 'plaza') for (let k = 0; k < 4; k++) { line(c, W(x + k / 4, y), W(x + k / 4, y + 1), 'rgba(70,60,80,.12)', 0.3); line(c, W(x, y + k / 4), W(x + 1, y + k / 4), 'rgba(70,60,80,.12)', 0.3); }
+      if (s === 'concrete') { line(c, W(x, y), W(x + 1, y), 'rgba(40,45,80,.14)', 0.35); line(c, W(x, y), W(x, y + 1), 'rgba(40,45,80,.14)', 0.35); }
       if (s === 'field') for (let k = 1; k < 5; k++) line(c, W(x + 0.08, y + k * 0.2), W(x + 0.92, y + k * 0.2), rgba('#6f8f2f', strong ? 0.25 : 0.55), 0.8);
       if (s === 'paddy') { for (let k = 1; k < 4; k++) for (let m = 1; m < 4; m++) { const p = W(x + k * 0.25, y + m * 0.25); c.fillStyle = rgba('#3f8f55', 0.6); c.fillRect(p[0] - 0.6, p[1] - 0.6, 1.2, 1.2); } }
       if (s === 'parking') for (let k = 1; k < 4; k++) line(c, W(x + k * 0.3, y + 0.15), W(x + k * 0.3, y + 0.55), 'rgba(255,255,255,.75)', 0.4);
-      if (s === 'yard' && !strong) { c.save(); const p = W(x + 0.5, y + 0.5); c.beginPath(); c.ellipse(p[0], p[1], 10, 5, 0, 0, Math.PI * 2); c.strokeStyle = 'rgba(255,255,255,.5)'; c.lineWidth = 0.6; c.stroke(); c.restore(); }
+if (s === 'yard' && x % PITCH === 4 && SURF[(x - 3) + ',' + y] === 'yard' && SURF[x + ',' + (y + 1)] !== 'yard') { // 校庭のトラック
+        for (const k of [1, 0.82, 0.64]) {
+          c.beginPath();
+          for (let i = 0; i <= 40; i++) { const a = i / 40 * Math.PI * 2, p = W(x - 1 + Math.sign(Math.cos(a)) * 0.75 + Math.cos(a) * 0.72 * k, y + Math.sin(a) * 0.72 * k); i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1]); }
+          c.strokeStyle = 'rgba(255,255,255,.7)'; c.lineWidth = 0.5; c.stroke();
+        }
+      }
     }
+    drawFences(c);
     drawShadows(c, cv.width, cv.height, strong ? 0.24 : 0.36);
     // 駐車中の車
-    PARKED.forEach(p => prism(c, p.x, p.y, 0.22, 0.38, 0, 2.6, shade(p.col, 1.05), p.col, shade(p.col, 0.75), 'rgba(0,0,0,.25)'));
+    PARKED.forEach(p => drawCar(c, p.x, p.y, 0.22, 0.38, false, 1, p.col));
     // 街区の境界線
     for (let by = 0; by < ROWS; by++) for (let bx = 0; bx < COLS; bx++) {
       const z = LAYOUT[by][bx], x0 = bx * PITCH + 1, y0 = by * PITCH + 1;
@@ -1180,6 +1296,23 @@
     }
   }
 
+  // 乗用車：車体・キャビンの窓・前後のライト。dir は進む向き（+1 なら x か y の増える向き）
+  function drawCar(c, x, y, w, d, hor, dir, col) {
+    poly(c, qT(x - 0.02, y - 0.02, x + w + 0.03, y + d + 0.03, 0), rgba(SHADOW, 0.35));
+    prism(c, x, y, w, d, 0.7, 1.7, mix(col, '#ffffff', 0.16), col, side(col), 'rgba(20,26,50,.28)');
+    const face = hor ? 'R' : 'L', b = { x, y, w, d }, cr = hor ? d : w, o0 = hor ? y : x;
+    for (const u of [0.18, 0.72]) { // 車輪
+      const L = qL(y + d, x + w * u - 0.02, x + w * u + 0.05, 0.1, 1.2), R = qR(x + w, y + d * u - 0.02, y + d * u + 0.05, 0.1, 1.2);
+      poly(c, hor ? L : R, '#23262e');
+    }
+    for (const u of [0.06, 0.74]) poly(c, onFace(b, face, o0 + cr * u, o0 + cr * (u + 0.2), 1.3, 1.9), dir > 0 ? '#fff6cf' : '#c8322b');
+    const L = hor ? w : d, a = dir > 0 ? 0.14 : 0.3, m = 0.02;
+    const cx = hor ? x + L * a : x + m, cy = hor ? y + m : y + L * a, cw = hor ? L * 0.56 : w - 2 * m, cd = hor ? d - 2 * m : L * 0.56;
+    prism(c, cx, cy, cw, cd, 2.4, 1.5, mix(col, '#ffffff', 0.3), '#5f7d95', '#3c5270');
+    const p0 = qL(cy + cd, cx, cx + cw, 2.4, 3.9), mid = hor ? cx + cw * 0.5 : 0;
+    if (hor) poly(c, qL(cy + cd, mid - 0.01, mid + 0.01, 2.4, 3.9), col);
+    line(c, p0[3], p0[2], 'rgba(255,255,255,.7)', 0.3);
+  }
   // 描画（動くもの）
   function drawVehicle(c, a) {
     const s = VEH[a.kind];
@@ -1187,11 +1320,9 @@
     const w = hor ? s.len : s.wid, d = hor ? s.wid : s.len;
     const x = a.x - w / 2, y = a.y - d / 2;
     const col = a.col;
+    poly(c, shadowAt(boxPts(x, y, w, d, 0, s.h), 0), rgba(SHADOW, 0.32));
     if (a.kind === 'car') {
-      prism(c, x, y, w, d, 0.6, 2, shade(col, 1.05), col, shade(col, 0.72), 'rgba(0,0,0,.3)');
-      const cw = hor ? w * 0.55 : w, cd = hor ? d : d * 0.55;
-      const cx = hor ? x + (a.dx > 0 ? w * 0.12 : w * 0.33) : x, cy = hor ? y : y + (a.dy > 0 ? d * 0.12 : d * 0.33);
-      prism(c, cx, cy, cw * 0.95, cd * 0.95, 2.6, 1.6, shade(col, 1.12), '#5b7083', '#4a5d6e');
+      drawCar(c, x, y, w, d, hor, hor ? a.dx : a.dy, col);
     } else if (a.kind === 'bus') {
       prism(c, x, y, w, d, 0.6, s.h, shade(col, 1.1), col, shade(col, 0.72), 'rgba(0,0,0,.3)');
       bandWin(c, { x, y, w, d }, 0.6 + 0.4, 1, '#cfe6f3');
