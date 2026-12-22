@@ -22,7 +22,7 @@
   const MH = ROWS * PITCH + 1;         // 31
   const RAIL_Y = 15;                   // 鉄道が走る行
   const SLAB = 22;                     // ジオラマ台座の厚み
-  const SS = 2;                        // スプライトの解像度倍率
+  const SS = window.innerWidth < 860 ? 2 : 3;   // スプライトの解像度倍率（スマホはメモリを抑える）
 
   /* ============================================================
    * ユーティリティ
@@ -109,44 +109,99 @@
     wallShade(c, b, z, h);
     edgeLight(c, b, z, h);
   }
-  // 窓
+  // 位置から決まる 0〜1 の値（配置用の乱数列を進めずに、窓や屋根にばらつきを付ける）
+  const hash = (a, b = 0, d = 0) => { const v = Math.sin(a * 127.1 + b * 311.7 + d * 74.7) * 43758.5453; return v - Math.floor(v); };
+  // 面の上の四角形。face 'L'＝南面（u は x）、'R'＝東面（u は y）
+  const onFace = (b, face, u0, u1, z0, z1) => face === 'L' ? qL(b.y + b.d, u0, u1, z0, z1) : qR(b.x + b.w, u0, u1, z0, z1);
+  // 窓1枚：枠 → 奥まったガラス → 上と左の影 → 空の映り込み → 窓台
+  function pane(c, b, face, u0, u1, z0, z1, glass, frame) {
+    const L = face === 'L', f = 0.022, uw = u1 - u0, zh = z1 - z0;
+    const q = (a0, a1, h0, h1, col) => poly(c, onFace(b, face, a0, a1, h0, h1), col);
+    q(u0 - f, u1 + f, z0 - 0.3, z1 + 0.3, L ? frame : side(frame));
+    const g = L ? glass : side(glass);
+    q(u0, u1, z0, z1, g);
+    q(u0, u1, z0, z0 + zh * 0.4, rgba('#ffffff', L ? 0.2 : 0.1));
+    q(u0, u1, z1 - Math.min(0.6, zh * 0.3), z1, rgba(SHADOW, 0.42));
+    if (L) q(u0, u0 + uw * 0.14, z0, z1, rgba(SHADOW, 0.3));
+    if (uw > 0.2) q(u0 + uw * 0.48, u0 + uw * 0.54, z0, z1, L ? frame : side(frame)); // 引き違いの召し合わせ
+    q(u0 - f * 1.6, u1 + f * 1.6, z0 - 0.55, z0 - 0.15, L ? 'rgba(255,255,255,.75)' : 'rgba(225,230,245,.4)');
+  }
   function windows(c, b, z0, floors, o = {}) {
-    const col = o.color || '#6f87a0', per = o.per || 2, fh = o.fh || FH, hv = o.hv || 0.5;
-    for (let f = o.from || 0; f < floors; f++) {
-      const za = z0 + f * fh + fh * 0.28, zb = za + fh * hv;
-      const nL = Math.max(1, Math.round(b.w * per));
-      for (let i = 0; i < nL; i++) {
-        const s = b.w / nL, xa = b.x + i * s + s * 0.22, xb = b.x + (i + 1) * s - s * 0.22;
-        poly(c, qL(b.y + b.d, xa, xb, za, zb), (o.lit && ((i * 7 + f * 3) % 5 === 0)) ? o.lit : col);
-      }
-      const nR = Math.max(1, Math.round(b.d * per));
-      for (let i = 0; i < nR; i++) {
-        const s = b.d / nR, ya = b.y + i * s + s * 0.22, yb = b.y + (i + 1) * s - s * 0.22;
-        poly(c, qR(b.x + b.w, ya, yb, za, zb), side(col));
+    const col = o.color || '#6f87a0', per = o.per || 2, fh = o.fh || FH, hv = o.hv || 0.5, frame = o.frame || '#f4f3ee';
+    for (const face of (o.faces || 'LR')) {
+      const L = face === 'L', len = L ? b.w : b.d, org = L ? b.x : b.y, n = Math.max(1, Math.round(len * per)), s = len / n;
+      for (let f = o.from || 0; f < floors; f++) for (let i = 0; i < n; i++) {
+        const h = hash(b.x + i * 1.7, b.y + f * 2.3, L ? 1 : 2);
+        // カーテンの閉まった窓や、少し明るさの違う窓を混ぜる
+        const g = o.lit && h < 0.1 ? o.lit : h < 0.26 ? mix(col, '#efe8d8', 0.55) : shade(col, 0.86 + h * 0.26);
+        const za = z0 + f * fh + fh * 0.28;
+        pane(c, b, face, org + i * s + s * 0.22, org + (i + 1) * s - s * 0.22, za, za + fh * hv, g, frame);
       }
     }
   }
+  // 横に連なる窓（オフィスビル）
   function bandWin(c, b, z0, floors, col) {
-    for (let f = 0; f < floors; f++) {
-      const za = z0 + f * FH + 1.3, zb = za + 2.4;
-      poly(c, qL(b.y + b.d, b.x + 0.06, b.x + b.w - 0.06, za, zb), col);
-      poly(c, qR(b.x + b.w, b.y + 0.06, b.y + b.d - 0.06, za, zb), shade(col, 0.8));
+    for (const face of 'LR') {
+      const L = face === 'L', u0 = (L ? b.x : b.y) + 0.06, u1 = (L ? b.x + b.w : b.y + b.d) - 0.06, n = Math.max(2, Math.round((u1 - u0) * 3.2)), s = (u1 - u0) / n;
+      for (let f = 0; f < floors; f++) {
+        const za = z0 + f * FH + 1.2, zb = za + 2.6;
+        for (let i = 0; i < n; i++) {
+          const g = shade(col, 0.88 + hash(b.x + i, b.y + f, L ? 3 : 4) * 0.26);
+          poly(c, onFace(b, face, u0 + i * s, u0 + (i + 1) * s, za, zb), L ? g : side(g));
+        }
+        poly(c, onFace(b, face, u0, u1, za, za + 1), rgba('#ffffff', L ? 0.18 : 0.08));
+        poly(c, onFace(b, face, u0, u1, zb - 0.6, zb), rgba(SHADOW, 0.45));
+        for (let i = 1; i < n; i++) { const u = u0 + i * s; poly(c, onFace(b, face, u - 0.012, u + 0.012, za, zb), rgba('#f2f4f6', L ? 0.75 : 0.4)); }
+        poly(c, onFace(b, face, u0 - 0.03, u1 + 0.03, za - 0.45, za), rgba('#ffffff', L ? 0.6 : 0.25));
+      }
     }
   }
+  // 陸屋根：立ち上がり（パラペット）で囲い、床を一段下げる。床の高さを返す
+  function flatRoof(c, b, z, wall, floor = '#c9ccd0', p = 1.7, t = 0.07) {
+    const x0 = b.x + t, y0 = b.y + t, x1 = b.x + b.w - t, y1 = b.y + b.d - t, f = z - p;
+    poly(c, qT(b.x, b.y, b.x + b.w, b.y + b.d, z), mix(wall, '#ffffff', 0.45), EDGE);
+    c.save();
+    c.beginPath(); qT(x0, y0, x1, y1, z).forEach((q, i) => i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1])); c.clip();
+    poly(c, qT(x0, y0, x1, y1, f), floor);
+    poly(c, qL(y0, x0, x1, f, z), shade(wall, 0.92));
+    poly(c, qR(x0, y0, y1, f, z), side(wall));
+    poly(c, qT(x0, y0, x0 + p * SUN[0] * 2, y1, f), rgba(SHADOW, 0.28));
+    c.restore();
+    edgeLight(c, b, z, 0, 0.9);
+    return f;
+  }
+  // 小物を屋上に置く：影を落としてから箱を描く
+  function onRoof(c, x, y, w, d, z, h, col, top) {
+    poly(c, shadowAt(boxPts(x, y, w, d, z, z + h * 1.6), z), rgba(SHADOW, 0.3));
+    prism(c, x, y, w, d, z, h, top || mix(col, '#ffffff', 0.35), col, side(col), EDGE);
+    edgeLight(c, { x, y, w, d }, z, h, 0.6);
+  }
+  // カーテンウォール：1枚ごとに映り込みの違うガラスと、縦横の方立
   function glassFaces(c, b, z0, h, col) {
-    const gL = c.createLinearGradient(...W(b.x, b.y + b.d, z0 + h), ...W(b.x + b.w, b.y + b.d, z0));
-    gL.addColorStop(0, shade(col, 1.25)); gL.addColorStop(1, shade(col, 0.9));
-    poly(c, qL(b.y + b.d, b.x, b.x + b.w, z0, z0 + h), gL);
-    const gR = c.createLinearGradient(...W(b.x + b.w, b.y, z0 + h), ...W(b.x + b.w, b.y + b.d, z0));
-    gR.addColorStop(0, shade(col, 0.95)); gR.addColorStop(1, shade(col, 0.62));
-    poly(c, qR(b.x + b.w, b.y, b.y + b.d, z0, z0 + h), gR);
-    for (let z = z0 + FH; z < z0 + h - 0.5; z += FH) {
-      line(c, W(b.x, b.y + b.d, z), W(b.x + b.w, b.y + b.d, z), 'rgba(255,255,255,.35)', 0.4);
-      line(c, W(b.x + b.w, b.y, z), W(b.x + b.w, b.y + b.d, z), 'rgba(255,255,255,.25)', 0.4);
+    const fl = Math.round(h / FH);
+    for (const face of 'LR') {
+      const L = face === 'L', len = L ? b.w : b.d, org = L ? b.x : b.y, n = Math.max(2, Math.round(len * 4)), s = len / n;
+      const base = L ? col : side(shade(col, 0.88)), at = L ? W(b.x, b.y + b.d, z0) : W(b.x + b.w, b.y + b.d, z0);
+      poly(c, onFace(b, face, org, org + len, z0, z0 + h), wallGrad(c, face, at, h, [[0, shade(base, 0.72)], [0.45, base], [1, mix(base, '#eaf6ff', L ? 0.42 : 0.2)]]));
+      for (let f = 0; f < fl; f++) for (let i = 0; i < n; i++) {
+        const v = hash(b.x * 3 + i, b.y * 5 + f, L ? 5 : 6), z = z0 + f * FH;
+        if (v > 0.72) poly(c, onFace(b, face, org + i * s, org + (i + 1) * s, z, Math.min(z + FH, z0 + h)), rgba('#ffffff', (v - 0.72) * (L ? 0.75 : 0.35)));
+        else if (v < 0.2) poly(c, onFace(b, face, org + i * s, org + (i + 1) * s, z, Math.min(z + FH, z0 + h)), rgba('#1c3560', (0.2 - v) * 0.9));
+      }
+      // 雲の映り込み（斜めの明るい帯）
+      c.save();
+      c.beginPath(); onFace(b, face, org, org + len, z0, z0 + h).forEach((q, i) => i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1])); c.clip();
+      for (const [a, w, al] of [[0.5, 0.2, 0.2], [0.78, 0.07, 0.16]]) {
+        const lo = z0 + h * a, dz = len * 26;
+        poly(c, L ? [W(b.x, b.y + b.d, lo), W(b.x + b.w, b.y + b.d, lo + dz), W(b.x + b.w, b.y + b.d, lo + dz + h * w), W(b.x, b.y + b.d, lo + h * w)]
+          : [W(b.x + b.w, b.y + b.d, lo - h * 0.1), W(b.x + b.w, b.y, lo + dz), W(b.x + b.w, b.y, lo + dz + h * w), W(b.x + b.w, b.y + b.d, lo - h * 0.1 + h * w)], rgba('#ffffff', L ? al : al * 0.5));
+      }
+      c.restore();
+      for (let f = 1; f < h / FH; f++) poly(c, onFace(b, face, org, org + len, z0 + f * FH - 0.45, z0 + f * FH + 0.15), rgba(L ? '#eef6fb' : '#b9c6de', 0.42));
+      for (let i = 1; i < n; i++) { const u = org + i * s; poly(c, onFace(b, face, u - 0.01, u + 0.01, z0, z0 + h), rgba(L ? '#f3f9fd' : '#c3cfe4', 0.4)); }
     }
-    for (let i = 1; i < b.w * 3; i++) line(c, W(b.x + i / 3, b.y + b.d, z0), W(b.x + i / 3, b.y + b.d, z0 + h), 'rgba(0,0,0,.08)', 0.3);
     wallShade(c, b, z0, h);
-    edgeLight(c, b, z0, h, 0.8);
+    edgeLight(c, b, z0, h, 0.9);
   }
   // 切妻屋根（axis: 'x' なら棟が東西方向）
   function gable(c, b, z, rh, col, axis) {
@@ -264,11 +319,11 @@
         windows(c, this, 0, floors, { per: o.per || 2.2, color: o.win || '#6b839c', lit: '#f6e7a9' });
         // バルコニーの帯
         if (o.balcony !== false) for (let f = 1; f < floors; f++) line(c, W(x, y + d, f * FH), W(x + w, y + d, f * FH), 'rgba(255,255,255,.7)', 0.6);
-        // パラペットと屋上設備
-        prism(c, x + w * 0.6, y + d * 0.2, Math.min(0.5, w * 0.3), Math.min(0.4, d * 0.5), floors * FH, 3, '#c9cdd2', '#b6bbc1', '#9aa0a7');
+        const rz = flatRoof(c, this, floors * FH, wall);
+        onRoof(c, x + w * 0.6, y + d * 0.2, Math.min(0.5, w * 0.3), Math.min(0.4, d * 0.5), rz, 4, '#c3c8cd');
         if (o.sign) signText(c, this, floors * FH - 2, o.sign, o.signBg || '#c0392b', '#fff');
         if (o.cross) { // 病院の赤十字
-          const cx = x + w / 2, cy = y + d / 2, zt = floors * FH + 0.1;
+          const cx = x + w / 2, cy = y + d / 2, zt = rz + 0.1;
           poly(c, qT(cx - 0.45, cy - 0.12, cx + 0.45, cy + 0.12, zt), '#d63031');
           poly(c, qT(cx - 0.12, cy - 0.45, cx + 0.12, cy + 0.45, zt), '#d63031');
         }
@@ -287,12 +342,12 @@
           bandWin(c, this, 0, floors, shade(col, 0.85));
         } else {
           glassFaces(c, this, 0, top, col);
-          poly(c, qT(x, y, x + w, y + d, top), '#c7ccd2', EDGE);
         }
+        const rz = flatRoof(c, this, top, o.style === 'band' ? (o.wall || '#e6e3dd') : '#b9c6d2', '#b9bec5', 2.2, 0.08);
         // ロビー
         poly(c, qL(y + d, x, x + w, 0, FH * 1.2), 'rgba(40,50,60,.35)');
         // 屋上
-        prism(c, x + w * 0.25, y + d * 0.25, w * 0.5, d * 0.5, top, 4, '#d3d7dc', '#babfc5', '#9ea4ab');
+        onRoof(c, x + w * 0.25, y + d * 0.25, w * 0.5, d * 0.5, rz, top + 4 - rz, '#c6cbd1');
         if (o.heli) {
           const cx = x + w / 2, cy = y + d / 2;
           poly(c, qT(cx - 0.35, cy - 0.35, cx + 0.35, cy + 0.35, top + 4.05), '#5d6670');
@@ -321,7 +376,8 @@
           poly(c, qL(y + d, x, x + w, floors * FH - 2.2, floors * FH - 0.4), o.band);
           poly(c, qR(x + w, y, y + d, floors * FH - 2.2, floors * FH - 0.4), shade(o.band, 0.8));
         }
-        if (o.sign) signText(c, this, floors * FH + 0.5, o.sign, o.signBg || aw, '#fff');
+        flatRoof(c, this, floors * FH, o.band || wall, '#cdc8bf', 1.4, 0.06);
+        if (o.sign) signText(c, this, floors * FH - 0.4, o.sign, o.signBg || (aw === '#ffffff' ? o.band : aw), '#fff');
       }
     });
   }
@@ -337,6 +393,7 @@
         // シャッター
         poly(c, qL(y + d, x + w * 0.15, x + w * 0.15 + Math.min(0.7, w * 0.3), 0, Math.min(h * 0.6, 7)), '#9aa3ab');
         bandWin(c, { x, y, w, d }, h - FH - 0.5, 1, '#9db6c8');
+        if (!o.saw) flatRoof(c, this, h, wall, mix(wall, '#8f979f', 0.35), 1.3, 0.05);
         if (o.saw) sawRoof(c, this, h, shade(wall, 0.95));
         if (o.sign) signText(c, this, h - 1, o.sign, o.signBg || '#2c5282', '#fff');
       }
@@ -583,7 +640,7 @@
         x: ox + 2.0, y: oy + 0.4, w: 1.8, d: 1.3, ht: 14, kind: 'dealer',
         draw(c) {
           glassFaces(c, this, 0, 8, '#a8d4ea');
-          poly(c, qT(this.x, this.y, this.x + this.w, this.y + this.d, 8), '#e9ecef', EDGE);
+          flatRoof(c, this, 8, '#dfe3e7', '#d5d9dd', 1.2);
           signText(c, this, 7, '自動車販売', '#c53030', '#fff');
         }
       });
@@ -770,7 +827,7 @@
   const DEFAULT_SURF = { A: 'grass', B: 'grass', H: 'field', C: 'grass', D: 'grass', E: 'grass', F: 'pave', G: 'pave', I: 'pave', J: 'pave', K: 'concrete', L: 'concrete', M: 'concrete' };
   const G_X0 = -MH * HW - 6, G_Y0 = -6;
   const G_W = (MW + MH) * HW + 12, G_H = (MW + MH) * HH + SLAB + 14;
-  const GS = 2;
+  const GS = SS;
 
   // 建物の落ち影。重なっても濃くならないように、別の版に塗ってから一度に重ねる
   function drawShadows(c, w, h, alpha) {
